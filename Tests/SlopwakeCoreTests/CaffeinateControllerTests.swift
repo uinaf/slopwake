@@ -75,6 +75,33 @@ final class CaffeinateControllerTests: XCTestCase {
         XCTAssertEqual(controller.processIdentifier, 7_002)
     }
 
+    func testFailedDisplayRestartPreservesErrorCauseUntilNextStart() async throws {
+        var processes: [FakeWakeProcess] = []
+        let controller = CaffeinateController(ownerPID: 42) { _, _ in
+            let process = FakeWakeProcess(
+                processIdentifier: Int32(7_001 + processes.count),
+                runError: processes.count == 1 ? TestError.launchFailed : nil
+            )
+            processes.append(process)
+            return process
+        }
+
+        XCTAssertTrue(try controller.start())
+        XCTAssertFalse(try controller.start(preventDisplaySleep: true))
+
+        let failed = expectation(description: "failed display restart reported")
+        controller.unexpectedTerminationHandler = failed.fulfill
+        processes[0].exit()
+        await fulfillment(of: [failed], timeout: 1)
+
+        XCTAssertEqual(controller.lastRestartError as? TestError, .launchFailed)
+        XCTAssertFalse(controller.isHolding)
+
+        XCTAssertTrue(try controller.start(preventDisplaySleep: true))
+        XCTAssertNil(controller.lastRestartError)
+        XCTAssertEqual(controller.processIdentifier, 7_003)
+    }
+
     func testReplacingAnExitedChildDoesNotReenterAndLaunchTwice() throws {
         var processes: [FakeWakeProcess] = []
         let controller = CaffeinateController { _, _ in

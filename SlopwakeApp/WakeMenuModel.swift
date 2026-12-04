@@ -1,10 +1,12 @@
 import AppKit
 import Observation
+import OSLog
 import SlopwakeCore
 
 @MainActor
 @Observable
 final class WakeMenuModel {
+    private static let logger = Logger(subsystem: "dev.uinaf.slopwake", category: "WakeMenuModel")
     private(set) var isHolding: Bool
     private(set) var automaticState: AutomaticWakeState
     private(set) var policyState: WakePolicyState
@@ -106,6 +108,11 @@ final class WakeMenuModel {
             guard let self else {
                 return
             }
+            if let restartError = controller.lastRestartError {
+                Self.logger.error(
+                    "Failed to restart wake hold: \(String(describing: restartError), privacy: .public)"
+                )
+            }
             wakeHoldFailed = true
             latestWakeErrorMessage = "wake hold stopped unexpectedly"
             publishPresentationState()
@@ -194,7 +201,9 @@ final class WakeMenuModel {
         do {
             try loginItemController.setEnabled(enabled)
         } catch {
-            // The Service Management state is authoritative even when the action throws.
+            Self.logger.error(
+                "Failed to change start at login to \(enabled, privacy: .public): \(String(describing: error), privacy: .public)"
+            )
         }
         refreshLoginItemState(afterAttempting: enabled)
     }
@@ -271,6 +280,9 @@ final class WakeMenuModel {
                 latestWakeErrorMessage = nil
             }
         } catch {
+            Self.logger.error(
+                "Failed to start wake hold: \(String(describing: error), privacy: .public)"
+            )
             wakeHoldFailed = true
             latestWakeErrorMessage = "could not start wake hold"
         }

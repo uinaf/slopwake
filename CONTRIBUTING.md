@@ -9,5 +9,3 @@ make verify               # full local gate
 ```
 
 Focused targets live in the [`Makefile`](Makefile).
-
-Test at the boundary that owns the behavior; trust macOS tools as given.

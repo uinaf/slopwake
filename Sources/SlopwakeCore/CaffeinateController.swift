@@ -40,6 +40,7 @@ public final class CaffeinateController {
 
     public var stateChangeHandler: (() -> Void)?
     public var unexpectedTerminationHandler: (() -> Void)?
+    public private(set) var lastRestartError: (any Error)?
 
     public init(
         ownerPID: Int32 = ProcessInfo.processInfo.processIdentifier,
@@ -115,6 +116,7 @@ public final class CaffeinateController {
             activeProcessToken = nil
             throw error
         }
+        lastRestartError = nil
         return true
     }
 
@@ -164,6 +166,7 @@ public final class CaffeinateController {
             do {
                 try start(preventDisplaySleep: pendingStartPreventsDisplaySleep)
             } catch {
+                lastRestartError = error
                 restartFailed = true
             }
         }

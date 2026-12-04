@@ -3,6 +3,7 @@ import SlopwakeCore
 @MainActor
 protocol WakeHolding: AnyObject {
     var isHolding: Bool { get }
+    var lastRestartError: (any Error)? { get }
     var stateChangeHandler: (() -> Void)? { get set }
     var unexpectedTerminationHandler: (() -> Void)? { get set }
 
@@ -11,6 +12,10 @@ protocol WakeHolding: AnyObject {
 
     @discardableResult
     func stop() -> Bool
+}
+
+extension WakeHolding {
+    var lastRestartError: (any Error)? { nil }
 }
 
 extension CaffeinateController: WakeHolding {}

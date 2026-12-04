@@ -15,6 +15,14 @@ grep -Fq -- '--install-dir DIRECTORY' <<<"${install_help}"
 grep -Fq -- '--force' <<<"${install_help}"
 grep -Fq 'https://raw.githubusercontent.com/uinaf/slopwake/main/scripts/install.sh' README.md
 grep -Fq '| bash -s -- --help' README.md
+head -n 1 README.md | grep -Eq '^!\[[^]]*\]\(https://uinaf\.dev/[^)]+\)$' || {
+  echo "error: README.md banner must be hosted on https://uinaf.dev/" >&2
+  exit 1
+}
+if grep -En '^[[:space:]]*(@[[:alnum:]_]+[[:space:]]+)*((public|internal|package|fileprivate|private)[[:space:]]+)?import[[:space:]]+' Sources/SlopwakeCore/*.swift | grep -Ev '^[^:]+:[0-9]+:[[:space:]]*import[[:space:]]+(Foundation|Darwin)[[:space:]]*$'; then
+  echo "error: Sources/SlopwakeCore/*.swift may only import Foundation or Darwin" >&2
+  exit 1
+fi
 awk '
   index($0, "chmod -R u+rwX,go+rX,go-w \"$staged_app\"") { normalized = NR }
   index($0, "codesign --verify --deep --strict --verbose=2 \"$staged_app\"") { signed = NR }
@@ -34,8 +42,6 @@ ruby -rjson -e '
   abort "unsigned @semantic-release/git writeback" if plugins.include?("@semantic-release/git")
 '
 ruby -ryaml -rstrscan - <<'RUBY'
-# Evaluates the GitHub expression subset the workflow's concurrency and step
-# conditions use, so the contract holds for any equivalent spelling.
 def evaluate(source, context)
   scanner = StringScanner.new(source)
   tokens = []
@@ -130,7 +136,6 @@ def concurrency(job, context)
 end
 
 workflow = YAML.load_file(".github/workflows/ci.yml")
-# YAML 1.1 reads a bare `on` key as true.
 triggers = workflow.key?("on") ? workflow["on"] : workflow[true]
 abort "CI must accept workflow_dispatch for release recovery" unless triggers.is_a?(Hash) && triggers.key?("workflow_dispatch")
 jobs = workflow.fetch("jobs")

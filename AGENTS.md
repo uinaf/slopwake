@@ -15,18 +15,14 @@
 
 ## Boundaries
 
-- Policy and child-process contracts live in `Sources/SlopwakeCore/`.
-- AppKit, SwiftUI, IOKit, Service Management, and `UserDefaults` code lives in
-  `SlopwakeApp/`.
+- Policy, detection, preferences persistence, and child-process contracts live in
+  `Sources/SlopwakeCore/`.
+- AppKit, SwiftUI, IOKit, and Service Management code lives in `SlopwakeApp/`.
 - Keep signing and notarization credentials outside the repository; use them
   only at the release command boundary.
-- Keep the README banner hosted on uinaf.dev.
-- `Tests/` pins detection, wake policy, child-process, and persistence
-  behavior. Change a test only when that contract changes on purpose.
 
 ## Repository skills
 
 - [Swift concurrency](.agents/skills/swift-concurrency/SKILL.md): tasks, actor isolation, Sendable, callback-to-async.
 - [SwiftUI](.agents/skills/swiftui-expert-skill/SKILL.md): views, state, layout, accessibility.
 - [Swift testing](.agents/skills/swift-testing-expert/SKILL.md): test architecture and async test failures; keep the existing test framework.
-- [Xcode build optimization](.agents/skills/xcode-build-orchestrator/SKILL.md): build timing; keep `project.yml` as the project source.

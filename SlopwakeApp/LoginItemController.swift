@@ -51,7 +51,6 @@ final class LoginItemController: LoginItemControlling {
         if enabled {
             switch service.status {
             case .notRegistered, .notFound:
-                // macOS 26 can report notFound before the first successful main-app registration.
                 try service.register()
             case .enabled, .requiresApproval:
                 break
