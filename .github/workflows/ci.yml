@@ -54,7 +54,7 @@ jobs:
   verify-product:
     needs: [changes]
     if: ${{ github.event_name != 'pull_request' || needs.changes.outputs.product == 'true' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     permissions:
       contents: read
@@ -67,8 +67,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Select Xcode 26.6
-        run: sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer
+      - name: Select Xcode 27.2
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: "27.2"
 
       - name: Fingerprint Xcode toolchain
         id: xcode-toolchain
@@ -143,7 +145,7 @@ jobs:
   release:
     needs: [verify]
     if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip ci]')) || github.event_name == 'workflow_dispatch' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 120
     environment:
       name: release
@@ -301,9 +303,11 @@ jobs:
             echo "published=$(jq -r '(.isDraft == false)' <<<"${release}")"
           } >>"${GITHUB_OUTPUT}"
 
-      - name: Select Xcode 26.6
+      - name: Select Xcode 27.2
         if: ${{ steps.gate.outputs.active == 'true' && steps.release-state.outputs.draft == 'true' }}
-        run: sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: "27.2"
 
       - name: Sign and attach release asset
         if: ${{ steps.gate.outputs.active == 'true' && steps.release-state.outputs.draft == 'true' }}
