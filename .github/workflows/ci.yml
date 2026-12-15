@@ -439,6 +439,7 @@ jobs:
           tap_root="$(brew --repository uinaf/tap)"
           mkdir -p "${tap_root}/Casks"
           cp homebrew-tap/Casks/slopwake.rb "${tap_root}/Casks/slopwake.rb"
+          brew trust --cask uinaf/tap/slopwake
           brew style --cask uinaf/tap/slopwake
           brew audit --online --strict --cask uinaf/tap/slopwake
 
@@ -473,10 +474,12 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: |
           set -euo pipefail
-          if brew tap | grep -qx uinaf/tap; then
+          taps="$(brew tap)"
+          if grep -qx uinaf/tap <<<"${taps}"; then
             brew untap uinaf/tap
           fi
           brew tap uinaf/tap
+          brew trust --cask uinaf/tap/slopwake
           brew install --cask uinaf/tap/slopwake
           scripts/smoke-installed-app.sh /Applications/slopwake.app
           brew uninstall --cask --zap slopwake

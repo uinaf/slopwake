@@ -10,6 +10,7 @@ coding agent is active or a manual hold runs.
 ## Install
 
 ```sh
+brew trust --cask uinaf/tap/slopwake
 brew install --cask uinaf/tap/slopwake
 ```
 
