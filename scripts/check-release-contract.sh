@@ -39,6 +39,12 @@ ruby -rjson -e '
   config = JSON.parse(File.read(".releaserc.json"))
   plugins = config.fetch("plugins").flatten
   abort "expected @jno21/semantic-release-github-commit" unless plugins.include?("@jno21/semantic-release-github-commit")
+  _, options = config.fetch("plugins").assoc("@jno21/semantic-release-github-commit")
+  %w[author committer].each do |role|
+    unless options["#{role}Name"] == "semantic-release-bot" && options["#{role}Email"] == "semantic-release-bot@martynus.net"
+      abort "use the github-commit plugin auto-signing sentinel for #{role}"
+    end
+  end
   abort "unsigned @semantic-release/git writeback" if plugins.include?("@semantic-release/git")
 '
 ruby -ryaml -rstrscan - <<'RUBY'
