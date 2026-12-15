@@ -59,7 +59,6 @@ targets:
   SlopwakeTests:
     type: bundle.unit-test
     platform: macOS
-    hostApplication: Slopwake
     sources:
       - path: Tests/SlopwakeAppTests
     dependencies:

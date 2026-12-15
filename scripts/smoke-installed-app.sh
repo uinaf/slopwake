@@ -22,10 +22,30 @@ cleanup() {
 }
 trap cleanup EXIT
 
-printf '#include <unistd.h>\nint main(void) { sleep(120); return 0; }\n' |
-  xcrun clang -x c - -o "${smoke_root}/codex"
+cat <<'EOF' | xcrun clang -x c - -o "${smoke_root}/codex"
+#include <time.h>
+#include <unistd.h>
+
+static long long cpu_ns(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
+  return (long long)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
+int main(void) {
+  for (int i = 0; i < 240; i++) {
+    long long target = cpu_ns() + 120000000LL;
+    volatile unsigned long spin = 0;
+    while (cpu_ns() < target) {
+      spin++;
+    }
+    usleep(350000);
+  }
+  return 0;
+}
+EOF
 codesign --force --sign - "${smoke_root}/codex" >/dev/null
-"${smoke_root}/codex" 120 &
+"${smoke_root}/codex" &
 agent_pid=$!
 kill -0 "${agent_pid}"
 [[ "$(basename "$(ps -p "${agent_pid}" -o comm= | xargs)")" == "codex" ]] || {

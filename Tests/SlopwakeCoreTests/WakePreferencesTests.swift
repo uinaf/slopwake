@@ -14,7 +14,7 @@ final class WakePreferencesTests: XCTestCase {
         }
     }
 
-    func testLegacyAutomaticToggleMigratesToSixIndependentValues() {
+    func testLegacyAutomaticToggleMigratesToIndependentValues() {
         withDefaults { defaults in
             defaults.set(false, forKey: "automatic-detection-enabled")
 
@@ -30,10 +30,23 @@ final class WakePreferencesTests: XCTestCase {
         }
     }
 
+    func testNewSurfacesDefaultToEnabledForExistingSchemaVersion() {
+        withDefaults { defaults in
+            defaults.set(1, forKey: "preferences.schema-version")
+            defaults.set(false, forKey: "detector.codexCLI.enabled")
+
+            let loaded = WakePreferences.load(from: defaults)
+
+            XCTAssertFalse(loaded.enabledSurfaces.contains(.codexCLI))
+            XCTAssertTrue(loaded.enabledSurfaces.contains(.opencodeDesktop))
+            XCTAssertTrue(loaded.enabledSurfaces.contains(.opencodeCLI))
+        }
+    }
+
     func testPreferencesRoundTripWithoutSessionState() {
         withDefaults { defaults in
             let preferences = WakePreferences(
-                enabledSurfaces: Set([.claudeDesktop, .cursorCLI]),
+                enabledSurfaces: Set([.opencodeCLI, .claudeDesktop, .cursorCLI]),
                 preventsDisplaySleep: true,
                 batteryCutoffPercentage: nil,
                 startsAtLogin: true
@@ -43,6 +56,8 @@ final class WakePreferencesTests: XCTestCase {
             XCTAssertEqual(WakePreferences.load(from: defaults), preferences)
             let expectedKeys = Set([
                     "preferences.schema-version",
+                    "detector.opencodeDesktop.enabled",
+                    "detector.opencodeCLI.enabled",
                     "detector.codexDesktop.enabled",
                     "detector.codexCLI.enabled",
                     "detector.claudeDesktop.enabled",

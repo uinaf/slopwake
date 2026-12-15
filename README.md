@@ -28,13 +28,15 @@ The installer checks the digest, signature, and Gatekeeper, then installs to
 
 - Manual hold for a chosen time.
 - Pause automatic holds for a while or until resumed.
-- Detection for Codex, Claude, and Cursor, desktop and CLI, each toggled
-  separately.
+- Detection for OpenCode, Codex, Claude, and Cursor, desktop and CLI, each
+  toggled separately.
 - Display sleep stays allowed unless you turn it off.
 - Battery cutoff, or off.
 - Start at Login: opt-in.
 
-Automatic holds expire after a quiet period.
+The command-line detector includes background services and the tools they
+run. It starts a hold when it sees CPU activity and releases it after 30
+quiet minutes or when the process exits.
 
 ## Privacy
 

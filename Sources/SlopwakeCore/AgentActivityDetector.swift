@@ -1,6 +1,8 @@
 import Foundation
 
 public enum AgentSurface: String, CaseIterable, Hashable, Sendable {
+    case opencodeDesktop
+    case opencodeCLI
     case codexDesktop
     case codexCLI
     case claudeDesktop
@@ -10,6 +12,8 @@ public enum AgentSurface: String, CaseIterable, Hashable, Sendable {
 
     public var displayName: String {
         switch self {
+        case .opencodeDesktop: "OpenCode Desktop"
+        case .opencodeCLI: "OpenCode CLI"
         case .codexDesktop: "Codex Desktop"
         case .codexCLI: "Codex CLI"
         case .claudeDesktop: "Claude Desktop"
@@ -113,7 +117,7 @@ public struct AgentActivityDetector: Sendable {
         var lastActivity: MonotonicTime?
     }
 
-    private struct RemoteCodexActivityState: Sendable {
+    private struct ActivityTreeState: Sendable {
         var cpuTimeByProcess: [AgentProcessIdentity: UInt64]
         var cumulativeCPUTimeNanoseconds: UInt64
     }
@@ -121,7 +125,7 @@ public struct AgentActivityDetector: Sendable {
     private let quietPeriodSeconds: UInt64
     private var sessions: [SessionKey: SessionState] = [:]
     private var remoteCodexDesktopRoots: Set<AgentProcessIdentity> = []
-    private var remoteCodexActivityStates: [AgentProcessIdentity: RemoteCodexActivityState] = [:]
+    private var activityTreeStates: [SessionKey: ActivityTreeState] = [:]
 
     public init(quietPeriodSeconds: UInt64 = Self.defaultQuietPeriodSeconds) {
         self.quietPeriodSeconds = quietPeriodSeconds
@@ -138,8 +142,11 @@ public struct AgentActivityDetector: Sendable {
             processesByIdentifier[process.identity.processIdentifier] = process
         }
         let normalizedProcesses = Array(processesByIdentifier.values)
+        let children = Dictionary(grouping: normalizedProcesses, by: \.parentProcessIdentifier)
+        let currentIdentities = Set(normalizedProcesses.map(\.identity))
         let desktopRoots = desktopRootProcesses(
             in: normalizedProcesses,
+            currentIdentities: currentIdentities,
             processesByIdentifier: processesByIdentifier,
             unavailableProcessIdentifiers: unavailableProcessIdentifiers
         )
@@ -161,15 +168,13 @@ public struct AgentActivityDetector: Sendable {
                             processesByIdentifier: processesByIdentifier
                         )
                 }
-                let activitySample = if surface == .codexDesktop && root.bundleIdentifier == nil {
-                    aggregateDesktopActivity(
-                        for: root,
-                        processes: normalizedProcesses,
-                        processesByIdentifier: processesByIdentifier
-                    )
-                } else {
-                    root
-                }
+                let activitySample = aggregateActivity(
+                    for: sessionKey,
+                    root: root,
+                    activityProcesses: activityTree(root: root, surface: surface, children: children),
+                    currentIdentities: currentIdentities,
+                    unavailableProcessIdentifiers: unavailableProcessIdentifiers
+                )
                 if let evidence = activityEvidence(
                     for: sessionKey,
                     sample: activitySample,
@@ -185,6 +190,7 @@ public struct AgentActivityDetector: Sendable {
             guard let surface = cliSurface(for: process.executableName),
                   enabledSurfaces.contains(surface),
                   process.bundleIdentifier == nil,
+                  !isCodexManagedDaemonUpdater(process, children: children[process.identity.processIdentifier] ?? []),
                   process.hasControllingTerminal || !belongsToDesktopApp(
                       process,
                       surface: surface,
@@ -196,22 +202,19 @@ public struct AgentActivityDetector: Sendable {
 
             let sessionKey = SessionKey(surface: surface, identity: process.identity)
             currentSessionKeys.insert(sessionKey)
-            let evidence: AgentActivityEvidence?
-            if process.hasControllingTerminal {
-                evidence = activityEvidence(
-                    for: sessionKey,
-                    sample: process,
-                    at: now,
-                    forceActive: false
-                )
-            } else {
-                sessions[sessionKey] = SessionState(
-                    lastCPUTimeNanoseconds: process.cumulativeCPUTimeNanoseconds,
-                    lastActivity: now
-                )
-                evidence = .activeProcess
-            }
-            if let evidence {
+            let activitySample = aggregateActivity(
+                for: sessionKey,
+                root: process,
+                activityProcesses: activityTree(root: process, surface: surface, children: children),
+                currentIdentities: currentIdentities,
+                unavailableProcessIdentifiers: unavailableProcessIdentifiers
+            )
+            if let evidence = activityEvidence(
+                for: sessionKey,
+                sample: activitySample,
+                at: now,
+                forceActive: false
+            ) {
                 evidenceBySurface[surface] = stronger(evidenceBySurface[surface], evidence)
             }
         }
@@ -229,6 +232,7 @@ public struct AgentActivityDetector: Sendable {
         }
 
         sessions = sessions.filter { currentSessionKeys.contains($0.key) }
+        activityTreeStates = activityTreeStates.filter { currentSessionKeys.contains($0.key) }
         let sources = evidenceBySurface
             .map { AutomaticWakeSource(surface: $0.key, evidence: $0.value) }
             .sorted { $0.surface.rawValue < $1.surface.rawValue }
@@ -303,18 +307,18 @@ public struct AgentActivityDetector: Sendable {
 
     private mutating func desktopRootProcesses(
         in processes: [AgentProcessSample],
+        currentIdentities: Set<AgentProcessIdentity>,
         processesByIdentifier: [Int32: AgentProcessSample],
         unavailableProcessIdentifiers: Set<Int32>
     ) -> [AgentSurface: [AgentProcessSample]] {
-        let currentIdentities = Set(processes.map(\.identity))
         remoteCodexDesktopRoots = remoteCodexDesktopRoots.filter { identity in
             currentIdentities.contains(identity) ||
                 unavailableProcessIdentifiers.contains(identity.processIdentifier)
         }
         var roots: [AgentSurface: [AgentProcessSample]] = [:]
         for process in processes {
-            if let bundleIdentifier = process.bundleIdentifier?.lowercased(),
-               let surface = Self.desktopBundleIdentifiers[bundleIdentifier] {
+            if let bundleIdentifier = process.bundleIdentifier,
+               let surface = Self.desktopSurface(for: bundleIdentifier) {
                 roots[surface, default: []].append(process)
                 continue
             }
@@ -326,9 +330,6 @@ public struct AgentActivityDetector: Sendable {
                 remoteCodexDesktopRoots.insert(process.identity)
                 roots[.codexDesktop, default: []].append(process)
             }
-        }
-        remoteCodexActivityStates = remoteCodexActivityStates.filter {
-            remoteCodexDesktopRoots.contains($0.key)
         }
         return roots
     }
@@ -356,31 +357,68 @@ public struct AgentActivityDetector: Sendable {
         }
     }
 
-    private mutating func aggregateDesktopActivity(
-        for root: AgentProcessSample,
-        processes: [AgentProcessSample],
-        processesByIdentifier: [Int32: AgentProcessSample]
-    ) -> AgentProcessSample {
-        let workers = processes.filter { process in
-            Self.codexDesktopWorkerNames.contains(process.executableName.lowercased()) &&
-                isDescendant(
-                    process,
-                    of: root.identity.processIdentifier,
-                    processesByIdentifier: processesByIdentifier
-                )
+    private func activityTree(
+        root: AgentProcessSample,
+        surface: AgentSurface,
+        children: [Int32?: [AgentProcessSample]]
+    ) -> [AgentProcessSample] {
+        let workerNames: Set<String>
+        switch surface {
+        case .claudeDesktop, .cursorDesktop:
+            return [root]
+        case .opencodeDesktop:
+            workerNames = Self.opencodeDesktopWorkerNames
+        case .codexDesktop:
+            workerNames = root.bundleIdentifier == nil
+                ? Self.codexDesktopWorkerNames : Self.localCodexDesktopWorkerNames
+        default:
+            workerNames = []
         }
-        let activityProcesses = processes.filter { process in
-            let isRoot = process.identity == root.identity
-            let belongsToWorker = workers.contains { worker in
-                process.identity == worker.identity || isDescendant(
-                    process,
-                    of: worker.identity.processIdentifier,
-                    processesByIdentifier: processesByIdentifier
-                )
+        var tree = [root]
+        var visited: Set<Int32> = [root.identity.processIdentifier]
+        var pending = [(root.identity.processIdentifier, workerNames.isEmpty)]
+        while let (parent, insideWorker) = pending.popLast() {
+            for child in children[parent] ?? [] {
+                guard visited.insert(child.identity.processIdentifier).inserted,
+                      child.bundleIdentifier.flatMap(Self.desktopSurface) == nil else {
+                    continue
+                }
+                let worker = workerNames.contains(child.executableName.lowercased()) &&
+                    (root.bundleIdentifier == nil || !child.hasControllingTerminal)
+                if !worker && cliSurface(for: child.executableName) != nil {
+                    continue
+                }
+                if insideWorker || worker {
+                    tree.append(child)
+                }
+                pending.append((child.identity.processIdentifier, insideWorker || worker))
             }
-            return isRoot || belongsToWorker
         }
-        var state = remoteCodexActivityStates[root.identity] ?? RemoteCodexActivityState(
+        return tree
+    }
+
+    private func isCodexManagedDaemonUpdater(
+        _ process: AgentProcessSample,
+        children: [AgentProcessSample]
+    ) -> Bool {
+        guard process.executableName.lowercased() == "codex",
+              !process.hasControllingTerminal,
+              process.parentProcessIdentifier == 1 else {
+            return false
+        }
+        return children.contains { candidate in
+            candidate.executableName.lowercased() == "codex" && !candidate.hasControllingTerminal
+        }
+    }
+
+    private mutating func aggregateActivity(
+        for sessionKey: SessionKey,
+        root: AgentProcessSample,
+        activityProcesses: [AgentProcessSample],
+        currentIdentities: Set<AgentProcessIdentity>,
+        unavailableProcessIdentifiers: Set<Int32>
+    ) -> AgentProcessSample {
+        var state = activityTreeStates[sessionKey] ?? ActivityTreeState(
             cpuTimeByProcess: [:],
             cumulativeCPUTimeNanoseconds: 0
         )
@@ -400,9 +438,13 @@ public struct AgentActivityDetector: Sendable {
             observedDelta = sum.overflow ? .max : sum.partialValue
             state.cpuTimeByProcess[process.identity] = processCPUTime
         }
+        state.cpuTimeByProcess = state.cpuTimeByProcess.filter { identity, _ in
+            currentIdentities.contains(identity) ||
+                unavailableProcessIdentifiers.contains(identity.processIdentifier)
+        }
         let cumulativeSum = state.cumulativeCPUTimeNanoseconds.addingReportingOverflow(observedDelta)
         state.cumulativeCPUTimeNanoseconds = cumulativeSum.overflow ? .max : cumulativeSum.partialValue
-        remoteCodexActivityStates[root.identity] = state
+        activityTreeStates[sessionKey] = state
         return AgentProcessSample(
             identity: root.identity,
             parentProcessIdentifier: root.parentProcessIdentifier,
@@ -415,9 +457,10 @@ public struct AgentActivityDetector: Sendable {
 
     private func cliSurface(for executableName: String) -> AgentSurface? {
         switch executableName.lowercased() {
+        case "opencode", "opencode-cli": .opencodeCLI
         case "codex": .codexCLI
         case "claude": .claudeCLI
-        case "cursor", "cursor-agent": .cursorCLI
+        case "cursor", "cursor-agent", "grok-build": .cursorCLI
         default: nil
         }
     }
@@ -430,6 +473,7 @@ public struct AgentActivityDetector: Sendable {
     ) -> Bool {
         let desktopSurface: AgentSurface
         switch surface {
+        case .opencodeCLI: desktopSurface = .opencodeDesktop
         case .codexCLI: desktopSurface = .codexDesktop
         case .claudeCLI: desktopSurface = .claudeDesktop
         case .cursorCLI: desktopSurface = .cursorDesktop
@@ -474,7 +518,21 @@ public struct AgentActivityDetector: Sendable {
         return .recentActivity
     }
 
+    private static func desktopSurface(for bundleIdentifier: String) -> AgentSurface? {
+        let normalized = bundleIdentifier.lowercased()
+        if let surface = desktopBundleIdentifiers[normalized] {
+            return surface
+        }
+        if normalized == "anomaly.opencode-rune" || normalized.hasPrefix("anomaly.opencode-rune.") {
+            return .opencodeDesktop
+        }
+        return nil
+    }
+
     private static let desktopBundleIdentifiers: [String: AgentSurface] = [
+        "ai.opencode.desktop": .opencodeDesktop,
+        "ai.opencode.desktop.beta": .opencodeDesktop,
+        "ai.opencode.desktop.dev": .opencodeDesktop,
         "com.openai.codex": .codexDesktop,
         "com.anthropic.claudefordesktop": .claudeDesktop,
         "com.todesktop.230313mzl4w4u92": .cursorDesktop,
@@ -486,7 +544,19 @@ public struct AgentActivityDetector: Sendable {
         "claude-code",
     ]
 
+    private static let opencodeDesktopWorkerNames: Set<String> = [
+        "opencode",
+        "opencode-cli",
+    ]
+
     private static let codexDesktopWorkerNames: Set<String> = [
         "codex-code-mode-host",
+        "codex-exec-server",
+    ]
+
+    private static let localCodexDesktopWorkerNames: Set<String> = [
+        "codex",
+        "codex-code-mode-host",
+        "codex-exec-server",
     ]
 }
