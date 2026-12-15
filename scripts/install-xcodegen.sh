@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-xcodegen_version="2.45.4"
-xcodegen_sha256="090ec29491aad50aec10631bf6e62253fed733c50f3aab0f5ffc86bc170bdbef"
+xcodegen_version="2.49.1"
+xcodegen_sha256="85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
 xcodegen_url="https://github.com/yonaskolb/XcodeGen/releases/download/${xcodegen_version}/xcodegen.zip"
 
 destination="${1:-}"

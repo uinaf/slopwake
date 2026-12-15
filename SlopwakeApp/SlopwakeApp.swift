@@ -56,6 +56,7 @@ struct DetectorMenuGroup: Hashable {
     let cli: AgentSurface
 
     static let all = [
+        DetectorMenuGroup(title: "OpenCode", desktop: .opencodeDesktop, cli: .opencodeCLI),
         DetectorMenuGroup(title: "Codex", desktop: .codexDesktop, cli: .codexCLI),
         DetectorMenuGroup(title: "Claude", desktop: .claudeDesktop, cli: .claudeCLI),
         DetectorMenuGroup(title: "Cursor", desktop: .cursorDesktop, cli: .cursorCLI),

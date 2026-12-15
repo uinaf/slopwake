@@ -2,22 +2,262 @@ import SlopwakeCore
 import XCTest
 
 final class AgentActivityDetectorTests: XCTestCase {
-    func testHeadlessCLIHoldsForProcessLifetime() {
+    func testHeadlessCLIRequiresObservedCounterActivityAndExpiresAfterQuietPeriod() {
         var detector = AgentActivityDetector()
-        let process = sample(pid: 10, name: "codex", terminal: false)
+        let baseline = sample(pid: 10, name: "codex", terminal: false, cpu: 100)
 
+        XCTAssertFalse(detector.update(processes: [baseline], at: time(0)).shouldHold)
+        XCTAssertFalse(
+            detector.update(
+                processes: [sample(pid: 10, name: "codex", terminal: false, cpu: 210_100)],
+                at: time(5)
+            ).shouldHold
+        )
         XCTAssertEqual(
-            detector.update(processes: [process], at: time(0)),
+            detector.update(
+                processes: [sample(pid: 10, name: "codex", terminal: false, cpu: 50_210_100)],
+                at: time(10)
+            ),
             state(.codexCLI, .activeProcess)
         )
         XCTAssertEqual(
-            detector.update(processes: [process], at: time(10_000)),
-            state(.codexCLI, .activeProcess)
+            detector.update(
+                processes: [sample(pid: 10, name: "codex", terminal: false, cpu: 50_210_100)],
+                at: time(1_809)
+            ),
+            state(.codexCLI, .recentActivity)
+        )
+        XCTAssertFalse(
+            detector.update(
+                processes: [sample(pid: 10, name: "codex", terminal: false, cpu: 50_210_100)],
+                at: time(1_810)
+            ).shouldHold
         )
         XCTAssertEqual(
-            detector.update(processes: [], at: time(10_001)),
+            detector.update(processes: [], at: time(1_811)),
             AutomaticWakeState(shouldHold: false, sources: [])
         )
+    }
+
+    func testCodexManagedDaemonIdleAndUpdaterLoopDoNotHoldWake() {
+        var detector = AgentActivityDetector()
+        let updater = sample(pid: 96_999, parent: 1, name: "codex", terminal: false, cpu: 16_000_000_000)
+        let daemon = sample(pid: 50_711, parent: 96_999, name: "codex", terminal: false, cpu: 27_000_000_000)
+
+        XCTAssertFalse(detector.update(processes: [updater, daemon], at: time(0)).shouldHold)
+        XCTAssertFalse(
+            detector.update(
+                processes: [
+                    sample(pid: 96_999, parent: 1, name: "codex", terminal: false, cpu: 16_500_000_000),
+                    sample(pid: 50_711, parent: 96_999, name: "codex", terminal: false, cpu: 27_000_210_000),
+                ],
+                at: time(5)
+            ).shouldHold
+        )
+        XCTAssertEqual(
+            detector.update(
+                processes: [
+                    sample(pid: 96_999, parent: 1, name: "codex", terminal: false, cpu: 16_500_000_000),
+                    sample(pid: 50_711, parent: 96_999, name: "codex", terminal: false, cpu: 27_060_210_000),
+                ],
+                at: time(10)
+            ),
+            state(.codexCLI, .activeProcess)
+        )
+    }
+
+    func testOpenCodeServiceDetectsActiveTreeAndIgnoresIdleCodexDaemon() {
+        var detector = AgentActivityDetector()
+        let codexUpdater = sample(pid: 96_999, parent: 1, name: "codex", terminal: false, cpu: 100)
+        let codexDaemon = sample(pid: 50_711, parent: 96_999, name: "codex", terminal: false, cpu: 200)
+        let opencode = sample(pid: 85_329, parent: 1, name: "opencode", terminal: false, cpu: 500)
+        let pty = sample(pid: 22_587, parent: 85_329, name: "opencode-pty", terminal: false, cpu: 100)
+
+        XCTAssertFalse(
+            detector.update(
+                processes: [codexUpdater, codexDaemon, opencode, pty],
+                at: time(0)
+            ).shouldHold
+        )
+        XCTAssertEqual(
+            detector.update(
+                processes: [
+                    codexUpdater,
+                    sample(pid: 50_711, parent: 96_999, name: "codex", terminal: false, cpu: 410_200),
+                    opencode,
+                    pty,
+                    sample(pid: 22_800, parent: 22_587, name: "swift", terminal: true, cpu: 120_000_000),
+                ],
+                at: time(5)
+            ),
+            state(.opencodeCLI, .activeProcess)
+        )
+    }
+
+    func testNestedAgentWorkBelongsOnlyToTheInnerAgent() {
+        let service = sample(pid: 10, name: "opencode")
+        let codex = sample(pid: 11, parent: 10, name: "codex")
+        let tool = sample(pid: 12, parent: 11, name: "swift", cpu: 60_000_000)
+        var detector = AgentActivityDetector()
+        _ = detector.update(processes: [service, codex], at: time(0))
+        XCTAssertEqual(
+            detector.update(processes: [service, codex, tool], at: time(5)),
+            state(.codexCLI, .activeProcess)
+        )
+    }
+
+    func testRuneDesktopActivityIsIndependentOfCLI() {
+        var detector = AgentActivityDetector()
+        let bundle = "anomaly.opencode-rune.beta"
+        _ = detector.update(processes: [sample(pid: 10, name: "Rune", bundle: bundle)], at: time(0))
+        XCTAssertEqual(
+            detector.update(
+                processes: [sample(pid: 10, name: "Rune", bundle: bundle, cpu: 60_000_000)],
+                at: time(5),
+                enabledSurfaces: [.opencodeDesktop]
+            ),
+            state(.opencodeDesktop, .activeProcess)
+        )
+    }
+
+    func testOpenCodeDesktopRecognizesStableAndRuneBundlesAndSidecarCLI() {
+        var detector = AgentActivityDetector()
+        let stableDesktop = sample(
+            pid: 100,
+            name: "OpenCode",
+            bundle: "ai.opencode.desktop",
+            cpu: 100
+        )
+        let sidecar = sample(
+            pid: 101,
+            parent: 100,
+            name: "opencode-cli",
+            terminal: false,
+            cpu: 200
+        )
+        let unrelatedHelper = sample(
+            pid: 102,
+            parent: 100,
+            name: "OpenCode Helper",
+            terminal: false,
+            cpu: 300
+        )
+        let runeDesktop = sample(
+            pid: 200,
+            name: "OpenCode (Rune)",
+            bundle: "anomaly.opencode-rune.beta",
+            cpu: 100
+        )
+
+        XCTAssertFalse(
+            detector.update(
+                processes: [stableDesktop, sidecar, unrelatedHelper, runeDesktop],
+                at: time(0)
+            ).shouldHold
+        )
+        XCTAssertFalse(
+            detector.update(
+                processes: [
+                    stableDesktop,
+                    sidecar,
+                    sample(pid: 102, parent: 100, name: "OpenCode Helper", terminal: false, cpu: 80_000_300),
+                    runeDesktop,
+                ],
+                at: time(5)
+            ).shouldHold
+        )
+        XCTAssertEqual(
+            detector.update(
+                processes: [
+                    stableDesktop,
+                    sample(pid: 101, parent: 100, name: "opencode-cli", terminal: false, cpu: 60_000_200),
+                    sample(pid: 102, parent: 100, name: "OpenCode Helper", terminal: false, cpu: 80_000_300),
+                    runeDesktop,
+                ],
+                at: time(10)
+            ),
+            state(.opencodeDesktop, .activeProcess)
+        )
+    }
+
+    func testLocalCodexDesktopAggregatesNonTerminalSidecarAndIgnoresHelper() {
+        var detector = AgentActivityDetector()
+        let desktop = sample(
+            pid: 210,
+            name: "Codex",
+            bundle: "com.openai.codex",
+            cpu: 100
+        )
+        let helper = sample(pid: 211, parent: 210, name: "Codex Helper", terminal: false, cpu: 100)
+        let sidecar = sample(pid: 212, parent: 210, name: "codex", terminal: false, cpu: 200)
+
+        XCTAssertFalse(detector.update(processes: [desktop, helper, sidecar], at: time(0)).shouldHold)
+        XCTAssertFalse(
+            detector.update(
+                processes: [
+                    desktop,
+                    sample(pid: 211, parent: 210, name: "Codex Helper", terminal: false, cpu: 60_000_100),
+                    sidecar,
+                ],
+                at: time(5)
+            ).shouldHold
+        )
+        XCTAssertEqual(
+            detector.update(
+                processes: [
+                    desktop,
+                    sample(pid: 211, parent: 210, name: "Codex Helper", terminal: false, cpu: 60_000_100),
+                    sample(pid: 212, parent: 210, name: "codex", terminal: false, cpu: 60_000_200),
+                ],
+                at: time(10)
+            ),
+            state(.codexDesktop, .activeProcess)
+        )
+    }
+
+    func testGrokBuildCLIMapsToCursorCLIAndRemoteCodexExecServerCountsAsDesktop() {
+        var detector = AgentActivityDetector()
+        let launchShell = sample(pid: 310, parent: 1, name: "sh")
+        let appServer = sample(pid: 311, parent: 310, name: "codex", cpu: 100)
+        let execServer = sample(pid: 312, parent: 311, name: "codex-exec-server", cpu: 200)
+        let grokBuild = sample(pid: 320, name: "grok-build", terminal: true, cpu: 100)
+
+        XCTAssertFalse(
+            detector.update(
+                processes: [launchShell, appServer, execServer, grokBuild],
+                at: time(0)
+            ).shouldHold
+        )
+        let active = detector.update(
+            processes: [
+                launchShell,
+                appServer,
+                sample(pid: 312, parent: 311, name: "codex-exec-server", cpu: 60_000_200),
+                sample(pid: 320, name: "grok-build", terminal: true, cpu: 60_000_100),
+            ],
+            at: time(5)
+        )
+        XCTAssertTrue(active.shouldHold)
+        XCTAssertEqual(
+            Set(active.sources.map(\.surface)),
+            Set([.codexDesktop, .cursorCLI])
+        )
+    }
+
+    func testTransientlyUnavailableDescendantIsNotDoubleCountedOnReturn() {
+        var detector = AgentActivityDetector()
+        let opencode = sample(pid: 400, parent: 1, name: "opencode", terminal: false, cpu: 100)
+        let child = sample(pid: 401, parent: 400, name: "opencode-pty", terminal: false, cpu: 80_000_000)
+
+        XCTAssertFalse(detector.update(processes: [opencode, child], at: time(0)).shouldHold)
+        XCTAssertFalse(
+            detector.update(
+                processes: [opencode],
+                at: time(5),
+                unavailableProcessIdentifiers: Set([401])
+            ).shouldHold
+        )
+        XCTAssertFalse(detector.update(processes: [opencode, child], at: time(10)).shouldHold)
     }
 
     func testInteractiveCLIRequiresObservedCounterActivityAndExpiresAfterQuietPeriod() {
@@ -292,17 +532,28 @@ final class AgentActivityDetectorTests: XCTestCase {
     func testHeadlessCodexCodeModeTreeRemainsCLIActivity() {
         var detector = AgentActivityDetector()
         let scriptShell = sample(pid: 37, parent: 12, name: "sh")
-        let codex = sample(pid: 38, parent: 37, name: "codex", terminal: false)
+        let codex = sample(pid: 38, parent: 37, name: "codex", terminal: false, cpu: 100)
         let codeModeHost = sample(
             pid: 39,
             parent: 38,
-            name: "codex-code-mode-host"
+            name: "codex-code-mode-host",
+            cpu: 200
         )
 
-        XCTAssertEqual(
+        XCTAssertFalse(
             detector.update(
                 processes: [scriptShell, codex, codeModeHost],
                 at: time(0)
+            ).shouldHold
+        )
+        XCTAssertEqual(
+            detector.update(
+                processes: [
+                    scriptShell,
+                    codex,
+                    sample(pid: 39, parent: 38, name: "codex-code-mode-host", cpu: 50_000_200),
+                ],
+                at: time(1)
             ),
             state(.codexCLI, .activeProcess)
         )
@@ -476,15 +727,25 @@ final class AgentActivityDetectorTests: XCTestCase {
 
     func testMultipleAutomaticSourcesAreUnionedAndExitIndependently() {
         var detector = AgentActivityDetector()
-        let codex = sample(pid: 50, name: "codex", terminal: false)
-        let cursor = sample(pid: 60, name: "cursor-agent", terminal: false)
+        let codexBaseline = sample(pid: 50, name: "codex", terminal: false, cpu: 100)
+        let cursorBaseline = sample(pid: 60, name: "cursor-agent", terminal: false, cpu: 100)
+        _ = detector.update(processes: [codexBaseline, cursorBaseline], at: time(0))
 
-        let both = detector.update(processes: [codex, cursor], at: time(0))
+        let both = detector.update(
+            processes: [
+                sample(pid: 50, name: "codex", terminal: false, cpu: 50_000_100),
+                sample(pid: 60, name: "cursor-agent", terminal: false, cpu: 50_000_100),
+            ],
+            at: time(1)
+        )
         XCTAssertEqual(Set(both.sources.map(\.surface)), Set([.codexCLI, .cursorCLI]))
         XCTAssertTrue(both.shouldHold)
 
         XCTAssertEqual(
-            detector.update(processes: [cursor], at: time(1)),
+            detector.update(
+                processes: [sample(pid: 60, name: "cursor-agent", terminal: false, cpu: 100_000_100)],
+                at: time(2)
+            ),
             state(.cursorCLI, .activeProcess)
         )
     }
@@ -531,12 +792,19 @@ final class AgentActivityDetectorTests: XCTestCase {
 
     func testContinuousActivityRemainsHeldBeyondEightHours() {
         var detector = AgentActivityDetector()
-        let headless = sample(pid: 90, name: "codex", terminal: false)
-
-        XCTAssertTrue(detector.update(processes: [headless], at: time(0)).shouldHold)
+        _ = detector.update(
+            processes: [sample(pid: 90, name: "codex", terminal: false, cpu: 100)],
+            at: time(0)
+        )
         XCTAssertTrue(
             detector.update(
-                processes: [headless],
+                processes: [sample(pid: 90, name: "codex", terminal: false, cpu: 50_000_100)],
+                at: time(5)
+            ).shouldHold
+        )
+        XCTAssertTrue(
+            detector.update(
+                processes: [sample(pid: 90, name: "codex", terminal: false, cpu: 100_000_100)],
                 at: time(8 * 60 * 60 + 1)
             ).shouldHold
         )
@@ -544,8 +812,12 @@ final class AgentActivityDetectorTests: XCTestCase {
 
     func testSamplingFailureRetainsEvidenceWithoutCreatingIdleTransition() {
         var detector = AgentActivityDetector()
-        let headless = sample(pid: 92, name: "codex", terminal: false)
-        _ = detector.update(processes: [headless], at: time(0))
+        _ = detector.update(
+            processes: [sample(pid: 92, name: "codex", terminal: false, cpu: 100)],
+            at: time(0)
+        )
+        let active = sample(pid: 92, name: "codex", terminal: false, cpu: 50_000_100)
+        XCTAssertTrue(detector.update(processes: [active], at: time(1)).shouldHold)
 
         let retained = detector.tickWithoutSnapshot(at: time(100))
         XCTAssertTrue(retained.shouldHold)
@@ -553,13 +825,17 @@ final class AgentActivityDetectorTests: XCTestCase {
             AutomaticWakeSource(surface: .codexCLI, evidence: .recentActivity),
         ])
         XCTAssertTrue(detector.tickWithoutSnapshot(at: time(101)).shouldHold)
-        XCTAssertTrue(detector.update(processes: [headless], at: time(102)).shouldHold)
+        XCTAssertTrue(detector.update(processes: [active], at: time(102)).shouldHold)
     }
 
     func testPerProcessSamplingFailureRetainsEvidence() {
         var detector = AgentActivityDetector()
-        let headless = sample(pid: 93, name: "codex", terminal: false)
-        _ = detector.update(processes: [headless], at: time(0))
+        _ = detector.update(
+            processes: [sample(pid: 93, name: "codex", terminal: false, cpu: 100)],
+            at: time(0)
+        )
+        let active = sample(pid: 93, name: "codex", terminal: false, cpu: 50_000_100)
+        XCTAssertTrue(detector.update(processes: [active], at: time(1)).shouldHold)
 
         let retained = detector.update(
             processes: [],
@@ -574,19 +850,27 @@ final class AgentActivityDetectorTests: XCTestCase {
                 unavailableProcessIdentifiers: Set([93])
             ).shouldHold
         )
-        XCTAssertTrue(detector.update(processes: [headless], at: time(102)).shouldHold)
+        XCTAssertTrue(detector.update(processes: [active], at: time(102)).shouldHold)
         XCTAssertFalse(detector.update(processes: [], at: time(103)).shouldHold)
     }
 
     func testSamplingFailureEvidenceExpiresAfterQuietPeriod() {
         var detector = AgentActivityDetector(quietPeriodSeconds: 10)
-        let headless = sample(pid: 94, name: "codex", terminal: false)
-        _ = detector.update(processes: [headless], at: time(0))
+        _ = detector.update(
+            processes: [sample(pid: 94, name: "codex", terminal: false, cpu: 100)],
+            at: time(0)
+        )
+        XCTAssertTrue(
+            detector.update(
+                processes: [sample(pid: 94, name: "codex", terminal: false, cpu: 50_000_100)],
+                at: time(1)
+            ).shouldHold
+        )
 
         XCTAssertEqual(
             detector.update(
                 processes: [],
-                at: time(9),
+                at: time(10),
                 unavailableProcessIdentifiers: Set([94])
             ),
             state(.codexCLI, .recentActivity)
@@ -594,7 +878,7 @@ final class AgentActivityDetectorTests: XCTestCase {
         XCTAssertFalse(
             detector.update(
                 processes: [],
-                at: time(10),
+                at: time(11),
                 unavailableProcessIdentifiers: Set([94])
             ).shouldHold
         )
@@ -602,16 +886,30 @@ final class AgentActivityDetectorTests: XCTestCase {
 
     func testDisabledSurfaceDoesNotCreateSessionState() {
         var detector = AgentActivityDetector()
-        let codex = sample(pid: 100, name: "codex", terminal: false)
+        let baseline = sample(pid: 100, name: "codex", terminal: false, cpu: 100)
+        let active = sample(pid: 100, name: "codex", terminal: false, cpu: 50_000_100)
 
         XCTAssertFalse(
             detector.update(
-                processes: [codex],
+                processes: [baseline],
                 at: time(0),
                 enabledSurfaces: Set([.claudeCLI])
             ).shouldHold
         )
-        XCTAssertTrue(detector.update(processes: [codex], at: time(1)).shouldHold)
+        XCTAssertFalse(
+            detector.update(
+                processes: [active],
+                at: time(1),
+                enabledSurfaces: Set([.claudeCLI])
+            ).shouldHold
+        )
+        XCTAssertFalse(detector.update(processes: [active], at: time(2)).shouldHold)
+        XCTAssertTrue(
+            detector.update(
+                processes: [sample(pid: 100, name: "codex", terminal: false, cpu: 100_000_100)],
+                at: time(3)
+            ).shouldHold
+        )
     }
 
     func testDisabledDesktopHelperIsNotReclassifiedAsCLI() {
@@ -619,13 +917,22 @@ final class AgentActivityDetectorTests: XCTestCase {
         let desktop = sample(
             pid: 110,
             name: "Claude",
-            bundle: "com.anthropic.claudefordesktop"
+            bundle: "com.anthropic.claudefordesktop",
+            cpu: 100
         )
-        let helper = sample(pid: 111, parent: 110, name: "claude", terminal: false)
+        let helper = sample(pid: 111, parent: 110, name: "claude", terminal: false, cpu: 100)
 
-        let state = detector.update(
+        _ = detector.update(
             processes: [desktop, helper],
             at: time(0),
+            enabledSurfaces: Set([.claudeCLI])
+        )
+        let state = detector.update(
+            processes: [
+                desktop,
+                sample(pid: 111, parent: 110, name: "claude", terminal: false, cpu: 60_000_100),
+            ],
+            at: time(1),
             enabledSurfaces: Set([.claudeCLI])
         )
         XCTAssertFalse(state.shouldHold)
@@ -637,10 +944,22 @@ final class AgentActivityDetectorTests: XCTestCase {
         let desktop = sample(
             pid: 120,
             name: "Cursor",
-            bundle: "com.example.cursor-preview"
+            bundle: "com.example.cursor-preview",
+            cpu: 100
         )
 
-        let state = detector.update(processes: [desktop], at: time(0))
+        _ = detector.update(processes: [desktop], at: time(0))
+        let state = detector.update(
+            processes: [
+                sample(
+                    pid: 120,
+                    name: "Cursor",
+                    bundle: "com.example.cursor-preview",
+                    cpu: 60_000_100
+                ),
+            ],
+            at: time(1)
+        )
         XCTAssertFalse(state.shouldHold)
         XCTAssertTrue(state.sources.isEmpty)
     }
@@ -671,12 +990,19 @@ final class AgentActivityDetectorTests: XCTestCase {
 
     func testSnapshotFailureDoesNotRestoreDisabledSurface() {
         var detector = AgentActivityDetector()
-        let codex = sample(pid: 101, name: "codex", terminal: false)
-
-        XCTAssertTrue(detector.update(processes: [codex], at: time(0)).shouldHold)
+        _ = detector.update(
+            processes: [sample(pid: 101, name: "codex", terminal: false, cpu: 100)],
+            at: time(0)
+        )
+        XCTAssertTrue(
+            detector.update(
+                processes: [sample(pid: 101, name: "codex", terminal: false, cpu: 50_000_100)],
+                at: time(1)
+            ).shouldHold
+        )
         XCTAssertEqual(
             detector.tickWithoutSnapshot(
-                at: time(1),
+                at: time(2),
                 enabledSurfaces: Set([.claudeCLI])
             ),
             AutomaticWakeState(shouldHold: false, sources: [])
