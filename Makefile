@@ -10,6 +10,14 @@ RELEASE_APP = $(BUILD_DERIVED_DATA)/Build/Products/Release/slopwake.app
 
 .PHONY: project test core-test app-test release-check build verify verify-lanes verify-product-lanes release clean
 
+.PHONY: website
+website:
+	rm -rf dist/website
+	mkdir -p dist/website
+	cp website/*.woff2 website/*.txt website/*.css website/*.js dist/website/
+	cp SlopwakeApp/Assets.xcassets/AppIcon.appiconset/icon_512x512.png dist/website/icon.png
+	sed 's/@VERSION@/$(RELEASE_VERSION)/g' website/index.html > dist/website/index.html
+
 project:
 	./scripts/generate-project.sh
 
@@ -56,7 +64,7 @@ release: build
 verify:
 	+$(MAKE) --no-print-directory -j$(VERIFY_JOBS) verify-lanes
 
-verify-lanes: verify-product-lanes release-check
+verify-lanes: verify-product-lanes release-check website
 
 verify-product-lanes: core-test app-test build
 

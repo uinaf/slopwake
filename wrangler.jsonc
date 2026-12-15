@@ -1,0 +1,12 @@
+{
+  "name": "slopwake",
+  "compatibility_date": "2026-10-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "build": {
+    "command": "make website"
+  },
+  "assets": {
+    "directory": "./dist/website"
+  }
+}

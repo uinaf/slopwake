@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>slopwake — Keep your slopshop awake.</title>
+    <meta name="description" content="Keep your Mac awake while OpenCode, Codex, Claude or Cursor works. Your display can sleep.">
+    <meta name="theme-color" content="#000000">
+    <meta property="og:image" content="https://uinaf.dev/og/banner/slopwake.png">
+    <link rel="icon" href="/icon.png">
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/copy.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div><a href="https://uinaf.dev">uinaf</a> / slopwake</div>
+      <a href="https://github.com/uinaf/slopwake/releases/tag/v@VERSION@">v@VERSION@</a>
+      <a href="https://github.com/uinaf/slopwake">github ↗</a>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <h1>slopwake</h1>
+          <p>Your Mac stays awake while your coding agent works. Your display can sleep.</p>
+        </div>
+        <img src="/icon.png" width="440" height="440" alt="">
+      </section>
+      <section class="install" aria-label="Install slopwake">
+        <a class="download" href="https://github.com/uinaf/slopwake/releases/download/v@VERSION@/slopwake-@VERSION@-macos-universal.zip">
+          ↓ Download for Mac
+          <small>macOS 26+ · Universal</small>
+        </a>
+        <div class="brew">
+          <div>
+            <code>brew trust --cask uinaf/tap/slopwake</code>
+            <code>brew install --cask uinaf/tap/slopwake</code>
+          </div>
+          <button type="button" hidden aria-live="polite">copy ⧉</button>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <span>desktop + cli</span>
+      <span>OpenCode</span><span>Codex</span><span>Claude</span><span>Cursor</span>
+    </footer>
+  </body>
+</html>

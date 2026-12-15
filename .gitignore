@@ -4,6 +4,7 @@
 .artifacts/
 DerivedData/
 dist/
+.wrangler/
 *.xcresult
 *.xcuserstate
 xcuserdata/

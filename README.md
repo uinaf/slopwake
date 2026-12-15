@@ -2,7 +2,7 @@
 
 # uinaf/slopwake
 
-Keep your slopshop awake.
+[Keep your slopshop awake.](https://slopwake.uinaf.dev)
 
 A macOS 26+ menu-bar app. It holds one `/usr/bin/caffeinate` child while a
 coding agent is active or a manual hold runs.
