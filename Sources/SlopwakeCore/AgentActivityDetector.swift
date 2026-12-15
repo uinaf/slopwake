@@ -143,8 +143,10 @@ public struct AgentActivityDetector: Sendable {
         }
         let normalizedProcesses = Array(processesByIdentifier.values)
         let children = Dictionary(grouping: normalizedProcesses, by: \.parentProcessIdentifier)
+        let currentIdentities = Set(normalizedProcesses.map(\.identity))
         let desktopRoots = desktopRootProcesses(
             in: normalizedProcesses,
+            currentIdentities: currentIdentities,
             processesByIdentifier: processesByIdentifier,
             unavailableProcessIdentifiers: unavailableProcessIdentifiers
         )
@@ -166,12 +168,11 @@ public struct AgentActivityDetector: Sendable {
                             processesByIdentifier: processesByIdentifier
                         )
                 }
-                let activitySample = desktopActivitySample(
-                    for: surface,
-                    sessionKey: sessionKey,
+                let activitySample = aggregateActivity(
+                    for: sessionKey,
                     root: root,
-                    processes: normalizedProcesses,
-                    processesByIdentifier: processesByIdentifier,
+                    activityProcesses: activityTree(root: root, surface: surface, children: children),
+                    currentIdentities: currentIdentities,
                     unavailableProcessIdentifiers: unavailableProcessIdentifiers
                 )
                 if let evidence = activityEvidence(
@@ -204,7 +205,8 @@ public struct AgentActivityDetector: Sendable {
             let activitySample = aggregateActivity(
                 for: sessionKey,
                 root: process,
-                activityProcesses: cliActivityProcesses(root: process, children: children),
+                activityProcesses: activityTree(root: process, surface: surface, children: children),
+                currentIdentities: currentIdentities,
                 unavailableProcessIdentifiers: unavailableProcessIdentifiers
             )
             if let evidence = activityEvidence(
@@ -305,10 +307,10 @@ public struct AgentActivityDetector: Sendable {
 
     private mutating func desktopRootProcesses(
         in processes: [AgentProcessSample],
+        currentIdentities: Set<AgentProcessIdentity>,
         processesByIdentifier: [Int32: AgentProcessSample],
         unavailableProcessIdentifiers: Set<Int32>
     ) -> [AgentSurface: [AgentProcessSample]] {
-        let currentIdentities = Set(processes.map(\.identity))
         remoteCodexDesktopRoots = remoteCodexDesktopRoots.filter { identity in
             currentIdentities.contains(identity) ||
                 unavailableProcessIdentifiers.contains(identity.processIdentifier)
@@ -355,23 +357,41 @@ public struct AgentActivityDetector: Sendable {
         }
     }
 
-    private func cliActivityProcesses(
+    private func activityTree(
         root: AgentProcessSample,
+        surface: AgentSurface,
         children: [Int32?: [AgentProcessSample]]
     ) -> [AgentProcessSample] {
+        let workerNames: Set<String>
+        switch surface {
+        case .claudeDesktop, .cursorDesktop:
+            return [root]
+        case .opencodeDesktop:
+            workerNames = Self.opencodeDesktopWorkerNames
+        case .codexDesktop:
+            workerNames = root.bundleIdentifier == nil
+                ? Self.codexDesktopWorkerNames : Self.localCodexDesktopWorkerNames
+        default:
+            workerNames = []
+        }
         var tree = [root]
         var visited: Set<Int32> = [root.identity.processIdentifier]
-        var index = 0
-        while index < tree.count {
-            let parent = tree[index].identity.processIdentifier
-            index += 1
+        var pending = [(root.identity.processIdentifier, workerNames.isEmpty)]
+        while let (parent, insideWorker) = pending.popLast() {
             for child in children[parent] ?? [] {
                 guard visited.insert(child.identity.processIdentifier).inserted,
-                      cliSurface(for: child.executableName) == nil,
                       child.bundleIdentifier.flatMap(Self.desktopSurface) == nil else {
                     continue
                 }
-                tree.append(child)
+                let worker = workerNames.contains(child.executableName.lowercased()) &&
+                    (root.bundleIdentifier == nil || !child.hasControllingTerminal)
+                if !worker && cliSurface(for: child.executableName) != nil {
+                    continue
+                }
+                if insideWorker || worker {
+                    tree.append(child)
+                }
+                pending.append((child.identity.processIdentifier, insideWorker || worker))
             }
         }
         return tree
@@ -391,64 +411,11 @@ public struct AgentActivityDetector: Sendable {
         }
     }
 
-    private mutating func desktopActivitySample(
-        for surface: AgentSurface,
-        sessionKey: SessionKey,
-        root: AgentProcessSample,
-        processes: [AgentProcessSample],
-        processesByIdentifier: [Int32: AgentProcessSample],
-        unavailableProcessIdentifiers: Set<Int32>
-    ) -> AgentProcessSample {
-        let workerNames: Set<String>
-        let requireNonTerminalWorker: Bool
-        switch surface {
-        case .opencodeDesktop:
-            workerNames = Self.opencodeDesktopWorkerNames
-            requireNonTerminalWorker = true
-        case .codexDesktop:
-            if root.bundleIdentifier == nil {
-                workerNames = Self.codexDesktopWorkerNames
-                requireNonTerminalWorker = false
-            } else {
-                workerNames = Self.localCodexDesktopWorkerNames
-                requireNonTerminalWorker = true
-            }
-        default:
-            return root
-        }
-
-        let workers = processes.filter { process in
-            (!requireNonTerminalWorker || !process.hasControllingTerminal) &&
-                workerNames.contains(process.executableName.lowercased()) &&
-                isDescendant(
-                    process,
-                    of: root.identity.processIdentifier,
-                    processesByIdentifier: processesByIdentifier
-                )
-        }
-        let activityProcesses = processes.filter { process in
-            let isRoot = process.identity == root.identity
-            let belongsToWorker = workers.contains { worker in
-                process.identity == worker.identity || isDescendant(
-                    process,
-                    of: worker.identity.processIdentifier,
-                    processesByIdentifier: processesByIdentifier
-                )
-            }
-            return isRoot || belongsToWorker
-        }
-        return aggregateActivity(
-            for: sessionKey,
-            root: root,
-            activityProcesses: activityProcesses,
-            unavailableProcessIdentifiers: unavailableProcessIdentifiers
-        )
-    }
-
     private mutating func aggregateActivity(
         for sessionKey: SessionKey,
         root: AgentProcessSample,
         activityProcesses: [AgentProcessSample],
+        currentIdentities: Set<AgentProcessIdentity>,
         unavailableProcessIdentifiers: Set<Int32>
     ) -> AgentProcessSample {
         var state = activityTreeStates[sessionKey] ?? ActivityTreeState(
@@ -457,9 +424,7 @@ public struct AgentActivityDetector: Sendable {
         )
         let isInitialSample = state.cpuTimeByProcess.isEmpty
         var observedDelta: UInt64 = 0
-        var activeIdentities: Set<AgentProcessIdentity> = []
         for process in activityProcesses {
-            activeIdentities.insert(process.identity)
             let processCPUTime = process.cumulativeCPUTimeNanoseconds
             let processDelta: UInt64
             if let previousCPUTime = state.cpuTimeByProcess[process.identity] {
@@ -474,7 +439,7 @@ public struct AgentActivityDetector: Sendable {
             state.cpuTimeByProcess[process.identity] = processCPUTime
         }
         state.cpuTimeByProcess = state.cpuTimeByProcess.filter { identity, _ in
-            activeIdentities.contains(identity) ||
+            currentIdentities.contains(identity) ||
                 unavailableProcessIdentifiers.contains(identity.processIdentifier)
         }
         let cumulativeSum = state.cumulativeCPUTimeNanoseconds.addingReportingOverflow(observedDelta)

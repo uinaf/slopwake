@@ -106,6 +106,31 @@ final class AgentActivityDetectorTests: XCTestCase {
         )
     }
 
+    func testDesktopSidecarDoesNotClaimNestedAgentTools() {
+        var detector = AgentActivityDetector()
+        let tree = [
+            sample(pid: 10, name: "Codex", bundle: "com.openai.codex"),
+            sample(pid: 11, parent: 10, name: "codex"),
+            sample(pid: 12, parent: 11, name: "claude"),
+        ]
+        _ = detector.update(processes: tree, at: time(0))
+        let tool = sample(pid: 13, parent: 12, name: "swift", cpu: 60_000_000)
+        XCTAssertEqual(
+            detector.update(processes: tree + [tool], at: time(5)),
+            state(.claudeCLI, .activeProcess)
+        )
+    }
+
+    func testMissingParentDoesNotReplayToolCPU() {
+        var detector = AgentActivityDetector()
+        let root = sample(pid: 10, name: "claude", terminal: true)
+        let shell = sample(pid: 11, parent: 10, name: "sh")
+        let tool = sample(pid: 12, parent: 11, name: "swift", cpu: 60_000_000)
+        _ = detector.update(processes: [root, shell, tool], at: time(0))
+        _ = detector.update(processes: [root, tool], at: time(5), unavailableProcessIdentifiers: [11])
+        XCTAssertFalse(detector.update(processes: [root, shell, tool], at: time(10)).shouldHold)
+    }
+
     func testRuneDesktopActivityIsIndependentOfCLI() {
         var detector = AgentActivityDetector()
         let bundle = "anomaly.opencode-rune.beta"
