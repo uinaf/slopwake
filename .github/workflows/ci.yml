@@ -140,7 +140,7 @@ jobs:
 
       - name: Scan
         if: ${{ !cancelled() }}
-        uses: uinaf/.github/.github/actions/scan@b86d0ba35c87568913ee4c4aa5a929c90b32979c # v4.0.5
+        uses: uinaf/.github/.github/actions/scan@0645b17d0dc45e1cb9f40802d67d72277a828579 # v4.1.0
 
   release:
     needs: [verify]
