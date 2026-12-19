@@ -1,22 +1,5 @@
-@font-face {
-  font-family: "Space Grotesk";
-  src: url("/space-grotesk-latin-700-normal.woff2");
-  font-weight: 700;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "IBM Plex Mono";
-  src: url("/ibm-plex-mono-latin-400-normal.woff2");
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "IBM Plex Mono";
-  src: url("/ibm-plex-mono-latin-600-normal.woff2");
-  font-weight: 600;
-  font-display: swap;
-}
+@import url("https://cdn.uinaf.dev/fonts/berkeley-mono/variable/font.css");
+@import url("https://cdn.uinaf.dev/fonts/gt-america/standard/font.css");
 
 * { box-sizing: border-box; }
 
@@ -27,7 +10,7 @@ body {
   width: min(88.75%, 1136px);
   background: black;
   color: #f6eacf;
-  font: 16px/26px "IBM Plex Mono", monospace;
+  font: 16px/26px "Berkeley Mono", monospace;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -48,11 +31,12 @@ header div { margin-right: auto; }
 
 h1 {
   margin: 0;
-  font: 700 min(11.875vw, 152px)/1.013 "Space Grotesk", sans-serif;
-  letter-spacing: -0.085em;
+  font: 700 min(11.875vw, 152px)/1.013 "GT America", system-ui, sans-serif;
+  letter-spacing: -0.045em;
 }
 
 p {
+  font-family: "GT America", system-ui, sans-serif;
   margin: 24px 0 0;
   max-width: 38ch;
   font-size: clamp(16px, 1.72vw, 22px);
