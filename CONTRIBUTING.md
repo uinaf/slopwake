@@ -9,3 +9,10 @@ make verify               # full local gate
 ```
 
 Focused targets live in the [`Makefile`](Makefile).
+
+## Website
+
+Edit [`website/`](website/). Run `make website` and serve `dist/website/` at the
+site root to check the versioned download link. Cloudflare Workers Builds
+deploys [the Worker](wrangler.jsonc) to [slopwake.uinaf.dev](https://slopwake.uinaf.dev)
+on each push to `main`. Keep the Worker build independent of Xcode.
