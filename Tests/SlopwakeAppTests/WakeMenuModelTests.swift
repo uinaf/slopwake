@@ -367,6 +367,41 @@ final class WakeMenuModelTests: XCTestCase {
         }
     }
 
+    func testNestedMenusKeepPresentationFrozenWhileBatteryAndExpirationReleaseTheHold() {
+        for childExited in [false, true] {
+            var time = MonotonicTime(seconds: 0)
+            withModel(currentTime: { time }) { model, controller, _, battery, _ in
+                model.setBatteryCutoffPercentage(15)
+                model.startManualHold(.thirtyMinutes)
+                let original = model.statusText
+                model.menuTrackingDidBegin()
+                model.menuTrackingDidBegin()
+                if childExited {
+                    controller.simulateUnexpectedExit()
+                    XCTAssertFalse(controller.isHolding)
+                }
+                battery.state = BatteryState(percentage: 5, powerSource: .battery)
+                battery.stateChangeHandler?(battery.state)
+                XCTAssertFalse(controller.isHolding)
+                model.menuTrackingDidEnd()
+                XCTAssertTrue(model.isHolding)
+                XCTAssertEqual(model.statusText, original)
+                XCTAssertNil(model.wakeErrorMessage)
+
+                time = MonotonicTime(seconds: ManualHoldDuration.thirtyMinutes.rawValue)
+                model.clockDidTick()
+                battery.state = .externalPower
+                battery.stateChangeHandler?(battery.state)
+                XCTAssertFalse(controller.isHolding)
+                XCTAssertTrue(model.isHolding)
+                model.menuTrackingDidEnd()
+                XCTAssertFalse(model.isHolding)
+                XCTAssertNil(model.wakeErrorMessage)
+                XCTAssertEqual(model.statusText, "idle · sleep allowed")
+            }
+        }
+    }
+
     private func withModel(
         automaticState: AutomaticWakeState = AutomaticWakeState(
             shouldHold: false,
