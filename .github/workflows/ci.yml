@@ -140,7 +140,7 @@ jobs:
 
       - name: Scan
         if: ${{ !cancelled() }}
-        uses: uinaf/.github/.github/actions/scan@0645b17d0dc45e1cb9f40802d67d72277a828579 # v4.1.0
+        uses: uinaf/.github/.github/actions/scan@7f3bd5ca33b959afdf6c540971c2346bc29c22d5 # v4.1.1
 
   release:
     needs: [verify]
@@ -234,7 +234,7 @@ jobs:
         id: release
         uses: cycjimmy/semantic-release-action@ad51787758d9654d5a75150a89a6fa9b3ccef95e # v8.1.4
         with:
-          semantic_version: 26.0.2
+          semantic_version: 26.0.3
           extra_plugins: |
             @semantic-release/commit-analyzer@13.0.1
             @semantic-release/release-notes-generator@14.1.1
