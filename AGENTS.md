@@ -6,12 +6,6 @@
 - Run `make release-check` for docs-only changes. Run `make verify` for product,
   build, installer, release, or CI changes before handoff.
 - Edit `project.yml`; `Slopwake.xcodeproj` is generated.
-- A push to `main` releases by commit type, per the rules in
-  [`.releaserc.json`](.releaserc.json). Pick the type for the release it should
-  cause.
-- If a release stops after its draft exists, fix the failing step and resume
-  with `gh workflow run ci.yml --ref main -f "release_version=$(sed -n '1p' VERSION)"`.
-  Never publish a draft by hand or reuse a tag with different bytes.
 
 ## Boundaries
 
