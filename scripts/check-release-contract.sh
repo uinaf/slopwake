@@ -193,6 +193,22 @@ scripts = release_steps.map { |step| step["run"].to_s }.join("\n")
 if scripts.include?(%q{echo "draft=false"})
   abort "release discovery must fail closed when an expected draft is not visible"
 end
+order = [
+  %q{make release RELEASE_VERSION=},
+  "actions/attest@",
+  %q{gh release upload "${RELEASE_TAG}"},
+  "gh attestation verify",
+  %q{gh release edit "${RELEASE_TAG}" --draft=false},
+].map { |mark| release_steps.index { |step| "#{step["uses"]}\n#{step["run"]}".include?(mark) } }
+unless order.all? && order == order.sort.uniq
+  abort "release must build, attest, attach, verify, and publish in that order"
+end
+attest = release_steps[order[1]]
+fresh = active.merge("steps.sign.outputs.built" => "true")
+reused = active.merge("steps.sign.outputs.built" => "")
+unless condition(attest["if"], github("push", "10", fresh)) && !condition(attest["if"], github("push", "11", reused))
+  abort "release must attest only an asset that this run built"
+end
 tap_commit = release_steps.find { |step| step["uses"].to_s.start_with?("pgaskin/push-signed-commits@") }
 unless tap_commit && tap_commit.dig("with", "app-key").to_s.gsub(/\s+/, "") == "${{secrets.UINAF_CI_APP_PRIVATE_KEY}}"
   abort "the Homebrew tap commit must be signed with the uinaf-ci app key"

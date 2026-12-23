@@ -144,14 +144,16 @@ jobs:
 
   release:
     needs: [verify]
-    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip ci]')) || github.event_name == 'workflow_dispatch' }}
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip ci]')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
     runs-on: xcode-27
     timeout-minutes: 120
     environment:
       name: release
       deployment: false
     permissions:
+      attestations: write
       contents: read
+      id-token: write
     concurrency:
       group: release-${{ github.repository }}-main
       cancel-in-progress: false
@@ -309,7 +311,8 @@ jobs:
         with:
           xcode-version: "27.2"
 
-      - name: Sign and attach release asset
+      - name: Sign release asset
+        id: sign
         if: ${{ steps.gate.outputs.active == 'true' && steps.release-state.outputs.draft == 'true' }}
         env:
           GH_TOKEN: ${{ steps.release-bot.outputs.token }}
@@ -325,16 +328,52 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           asset="dist/slopwake-${VERSION}-macos-universal.zip"
-          if [[ ! -f "${asset}" ]]; then
-            gh release download "${RELEASE_TAG}" \
-              --pattern "slopwake-${VERSION}-macos-universal.zip" \
-              --dir dist || true
+          assets="$(gh release view "${RELEASE_TAG}" --json assets --jq '.assets[].name')"
+          if [[ ! -f "${asset}" ]] && grep -Fxq "$(basename "${asset}")" <<<"${assets}"; then
+            gh release download "${RELEASE_TAG}" --pattern "$(basename "${asset}")" --dir dist
           fi
           if [[ ! -f "${asset}" ]]; then
+            git fetch --force --quiet origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+            if ! git diff --exit-code --stat "${RELEASE_TAG}" -- Package.swift project.yml Sources SlopwakeApp; then
+              echo "::error::The app source changed after ${RELEASE_TAG}. Delete its draft and release the next version."
+              exit 1
+            fi
             make release RELEASE_VERSION="${VERSION}" BUILD_NUMBER="${GITHUB_RUN_NUMBER:-1}"
+            echo "built=true" >>"${GITHUB_OUTPUT}"
           fi
           [[ -f "${asset}" ]]
-          gh release upload "${RELEASE_TAG}" "${asset}" --clobber
+
+      - name: Attest release asset
+        if: ${{ steps.gate.outputs.active == 'true' && steps.sign.outputs.built == 'true' }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/slopwake-${{ steps.target.outputs.version }}-macos-universal.zip
+
+      - name: Attach release asset
+        if: ${{ steps.gate.outputs.active == 'true' && steps.sign.outputs.built == 'true' }}
+        env:
+          GH_TOKEN: ${{ steps.release-bot.outputs.token }}
+          VERSION: ${{ steps.target.outputs.version }}
+          RELEASE_TAG: ${{ steps.target.outputs.tag }}
+        run: gh release upload "${RELEASE_TAG}" "dist/slopwake-${VERSION}-macos-universal.zip" --clobber
+
+      - name: Verify release attestation
+        if: ${{ steps.gate.outputs.active == 'true' && steps.release-state.outputs.draft == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.target.outputs.version }}
+        run: |
+          set -euo pipefail
+          asset="dist/slopwake-${VERSION}-macos-universal.zip"
+          if ! gh attestation verify "${asset}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/ci.yml" \
+            --source-ref refs/heads/main; then
+            echo "::error::The draft asset has no valid attestation. Delete the asset from the draft and run this recovery again."
+            exit 1
+          fi
+          unzip -p "${asset}" slopwake.app/Contents/Info.plist >"${RUNNER_TEMP}/Info.plist"
+          [[ "$(plutil -extract CFBundleShortVersionString raw -o - "${RUNNER_TEMP}/Info.plist")" == "${VERSION}" ]]
 
       - name: Validate and publish immutable release
         if: ${{ steps.gate.outputs.active == 'true' && steps.release-state.outputs.draft == 'true' }}
@@ -357,8 +396,13 @@ jobs:
           expected="sha256:$(shasum -a 256 "${asset}" | awk '{print $1}')"
           release="$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}")"
           [[ "$(jq -r .draft <<<"${release}")" == "true" ]]
+          [[ "$(jq '.assets | length' <<<"${release}")" == "1" ]]
           [[ "$(jq -r --arg name "$(basename "${asset}")" '.assets[] | select(.name == $name) | .digest' <<<"${release}")" == "${expected}" ]]
-          gh release edit "${RELEASE_TAG}" --draft=false --latest
+          tags="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[] | select(.draft == false) | .tag_name')"
+          newest="$(printf '%s\n' "${tags}" "${RELEASE_TAG}" | sort -V | tail -n 1)"
+          latest=false
+          if [[ "${newest}" == "${RELEASE_TAG}" ]]; then latest=true; fi
+          gh release edit "${RELEASE_TAG}" --draft=false --latest="${latest}"
           [[ "$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" --jq .immutable)" == "true" ]]
           echo "published=true" >>"${GITHUB_OUTPUT}"
 
@@ -415,6 +459,12 @@ jobs:
           RELEASE_TAG: ${{ steps.target.outputs.tag }}
         run: |
           set -euo pipefail
+          latest="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          if [[ "${latest}" != "${RELEASE_TAG}" ]]; then
+            echo "${latest} is the latest release, so the tap keeps it"
+            echo "changed=false" >>"${GITHUB_OUTPUT}"
+            exit 0
+          fi
           asset_dir="$(mktemp -d)"
           asset="${asset_dir}/slopwake-${VERSION}-macos-universal.zip"
           gh release download "${RELEASE_TAG}" \
