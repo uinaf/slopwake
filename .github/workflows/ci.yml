@@ -446,7 +446,7 @@ jobs:
       - name: Commit signed Homebrew cask
         if: ${{ steps.gate.outputs.active == 'true' && steps.cask.outputs.changed == 'true' }}
         id: tap-commit
-        uses: pgaskin/push-signed-commits@9af811737a7bd435fad8fbdab44789de0c8b723e # v1.2.1
+        uses: pgaskin/push-signed-commits@312f771c6b38ac85bb73e8e68ed947fd6e84cba8 # v1.3.0
         with:
           path: homebrew-tap
           repository: uinaf/homebrew-tap
