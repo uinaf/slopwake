@@ -54,7 +54,7 @@ jobs:
   verify-product:
     needs: [changes]
     if: ${{ github.event_name != 'pull_request' || needs.changes.outputs.product == 'true' }}
-    runs-on: xcode-27
+    runs-on: ${{ vars.CI_RUNNER_MACOS || 'zci-macos' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -67,10 +67,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Select Xcode 27.2
+      - name: Select Xcode 27.3
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: "27.2"
+          xcode-version: "27.3"
 
       - name: Fingerprint Xcode toolchain
         id: xcode-toolchain
@@ -145,7 +145,7 @@ jobs:
   release:
     needs: [verify]
     if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip ci]')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
-    runs-on: xcode-27
+    runs-on: ${{ vars.CI_RUNNER_MACOS || 'zci-macos' }}
     timeout-minutes: 120
     environment:
       name: release
@@ -231,6 +231,13 @@ jobs:
           fi
           echo "active=false" >>"${GITHUB_OUTPUT}"
 
+      - name: Set up Node for semantic-release
+        if: ${{ steps.gate.outputs.active == 'true' && steps.preflight.outputs.recovery != 'true' && github.event_name != 'workflow_dispatch' }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
       - name: Prepare draft release
         if: ${{ steps.gate.outputs.active == 'true' && steps.preflight.outputs.recovery != 'true' && github.event_name != 'workflow_dispatch' }}
         id: release
@@ -305,11 +312,11 @@ jobs:
             echo "published=$(jq -r '(.isDraft == false)' <<<"${release}")"
           } >>"${GITHUB_OUTPUT}"
 
-      - name: Select Xcode 27.2
+      - name: Select Xcode 27.3
         if: ${{ steps.gate.outputs.active == 'true' && steps.release-state.outputs.draft == 'true' }}
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: "27.2"
+          xcode-version: "27.3"
 
       - name: Sign release asset
         id: sign
