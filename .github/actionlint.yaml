@@ -1,7 +1,0 @@
-self-hosted-runner:
-  labels:
-    - ubuntu-26.04
-paths:
-  "**/.github/workflows/ci.yml":
-    ignore:
-      - 'unexpected key "queue" for "concurrency" section'
