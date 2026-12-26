@@ -1,14 +1,14 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := verify
 HOST_ARCH := $(shell uname -m)
-RELEASE_VERSION ?= $(shell sed -n '1p' VERSION)
+RELEASE_VERSION ?= $(shell sed -n 's/^        MARKETING_VERSION: //p' project.yml)
 BUILD_NUMBER ?= 1
 VERIFY_JOBS ?= 4
 TEST_DERIVED_DATA ?= DerivedData/Test
 BUILD_DERIVED_DATA ?= DerivedData/Build
 RELEASE_APP = $(BUILD_DERIVED_DATA)/Build/Products/Release/slopwake.app
 
-.PHONY: project test core-test app-test release-check build verify verify-lanes verify-product-lanes release clean
+.PHONY: project test core-test app-test release-check build verify verify-lanes verify-product-lanes clean
 
 .PHONY: website
 website:
@@ -16,7 +16,7 @@ website:
 	mkdir -p dist/website
 	cp website/*.css website/*.js dist/website/
 	cp SlopwakeApp/Assets.xcassets/AppIcon.appiconset/icon_512x512.png dist/website/icon.png
-	sed 's/@VERSION@/$(RELEASE_VERSION)/g' website/index.html > dist/website/index.html
+	cp website/index.html dist/website/
 
 project:
 	./scripts/generate-project.sh
@@ -57,9 +57,6 @@ build: project
 		CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) \
 		build
 	test -d "$(RELEASE_APP)"
-
-release: build
-	RELEASE_VERSION=$(RELEASE_VERSION) RELEASE_APP="$(RELEASE_APP)" ./scripts/release.sh
 
 verify:
 	+$(MAKE) --no-print-directory -j$(VERIFY_JOBS) verify-lanes

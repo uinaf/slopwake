@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${repo_root}"
 
-bash -n scripts/*.sh
+for script in scripts/*.sh; do bash -n "$script"; done
 [[ -x scripts/install.sh ]] || {
   echo "error: scripts/install.sh must be executable" >&2
   exit 1
@@ -34,25 +34,13 @@ awk '
     exit 1
   }
 ' scripts/install.sh
-ruby -rjson -e '
-  JSON.parse(File.read("renovate.json"))
-  config = JSON.parse(File.read(".releaserc.json"))
-  plugins = config.fetch("plugins").flatten
-  abort "expected @jno21/semantic-release-github-commit" unless plugins.include?("@jno21/semantic-release-github-commit")
-  _, options = config.fetch("plugins").assoc("@jno21/semantic-release-github-commit")
-  %w[author committer].each do |role|
-    unless options["#{role}Name"] == "semantic-release-bot" && options["#{role}Email"] == "semantic-release-bot@martynus.net"
-      abort "use the github-commit plugin auto-signing sentinel for #{role}"
-    end
-  end
-  abort "unsigned @semantic-release/git writeback" if plugins.include?("@semantic-release/git")
-'
+ruby -rjson -e 'JSON.parse(File.read("renovate.json"))'
 ruby -ryaml -rstrscan - <<'RUBY'
 def evaluate(source, context)
   scanner = StringScanner.new(source)
   tokens = []
   until (scanner.skip(/\s*/) && scanner.eos?)
-    token = scanner.scan(/==|!=|&&|\|\||[!()]|'(?:[^']|'')*'|[A-Za-z_][\w.-]*/)
+    token = scanner.scan(/cancelled\(\)|==|!=|&&|\|\||[!()]|'(?:[^']|'')*'|[A-Za-z_][\w.-]*/)
     abort "unsupported expression: #{source}" unless token
     tokens << token
   end
@@ -141,10 +129,12 @@ def concurrency(job, context)
   [resolve(settings["group"], context).to_s, truthy?(resolve(settings.fetch("cancel-in-progress", false), context))]
 end
 
-workflow = YAML.load_file(".github/workflows/ci.yml")
+workflow = YAML.load_file(".github/workflows/release.yml")
 triggers = workflow.key?("on") ? workflow["on"] : workflow[true]
-abort "CI must accept workflow_dispatch for release recovery" unless triggers.is_a?(Hash) && triggers.key?("workflow_dispatch")
+abort "preserve required CI verification" unless workflow["name"] == "CI" && triggers.key?("pull_request") && triggers.dig("push", "branches") == ["main"]
+abort "dispatch must only rehearse" unless triggers.fetch("workflow_dispatch").nil?
 jobs = workflow.fetch("jobs")
+abort "verify must gate every lane" unless jobs.dig("verify", "needs") == %w[changes verify-contract verify-product]
 
 product = jobs.fetch("verify-product")
 pull_requests = %w[1 2].map { |id| concurrency(product, github("pull_request", id)) }
@@ -170,51 +160,103 @@ xcode_paths = cache_paths.call("verify-xcode-v1-")
 missing = [".artifacts/xcodegen", "Slopwake.xcodeproj", "DerivedData/Test", "DerivedData/Build"] - xcode_paths
 abort "the Xcode cache must keep #{missing.join(', ')}" unless missing.empty?
 
-release = jobs.fetch("release")
-release_runs = [%w[push 5], %w[push 6], %w[workflow_dispatch 7]].map { |event, id| concurrency(release, github(event, id)) }
-unless release_runs.map(&:first).uniq.size == 1 && release_runs.none?(&:last)
+release_runs = [%w[push 5], %w[push 6], %w[workflow_dispatch 7]].map { |event, id| concurrency(workflow, github(event, id)) }
+unless release_runs.map(&:first).uniq.size == 1 && release_runs.none?(&:last) && workflow.dig("concurrency", "queue") == "max"
   abort "release must queue every run in one non-cancelling group"
 end
-release_steps = release.fetch("steps")
-semantic_release = release_steps.find { |step| step["uses"].to_s.start_with?("cycjimmy/semantic-release-action@") }
-abort "release must cut versions with semantic-release" unless semantic_release
-active = { "steps.gate.outputs.active" => "true", "steps.preflight.outputs.recovery" => "false" }
-unless condition(semantic_release["if"], github("push", "8", active)) && !condition(semantic_release["if"], github("workflow_dispatch", "9", active))
-  abort "release recovery dispatches must never cut a new version"
+abort "PR verification must not queue behind itself" unless %w[1 2].map { |id| concurrency(workflow, github("pull_request", id)).first }.uniq.size == 2
+
+calls = {"plan"=>"plan-cli", "sign"=>"sign-app", "publish"=>"publish-cli", "inspect"=>"inspect-release", "cask"=>"update-cask"}
+calls.each do |name, target|
+  ref = jobs.fetch(name).fetch("uses")
+  abort "pin #{target} by SHA" unless ref.match?(%r{\Auinaf/\.github/\.github/workflows/#{target}\.yml@[a-f0-9]{40}\z})
 end
-scripts = release_steps.map { |step| step["run"].to_s }.join("\n")
-[
-  %q{gh release view "${RELEASE_TAG}" --json databaseId,isDraft},
-  %q{gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}"},
-  %q{cp homebrew-tap/Casks/slopwake.rb "${tap_root}/Casks/slopwake.rb"},
-  %q{brew style --cask uinaf/tap/slopwake},
-  %q{brew audit --online --strict --cask uinaf/tap/slopwake},
-].each { |command| abort "release must run: #{command}" unless scripts.include?(command) }
-if scripts.include?(%q{echo "draft=false"})
-  abort "release discovery must fail closed when an expected draft is not visible"
+abort "deny permissions by default" unless workflow["permissions"] == {}
+jobs.each do |name, job|
+  abort "keep credentials out of #{name}" if job.key?("secrets") || job.key?("environment") || job.to_s.include?("secrets.")
+  abort "#{name} must propagate failures" if job["continue-on-error"]
+  writes = job.fetch("permissions").select { |_, access| access == "write" }.keys.sort
+  expected = {"publish"=>["contents"], "attest"=>%w[attestations id-token]}
+  abort "unexpected write access in #{name}" unless writes == expected.fetch(name, [])
 end
-order = [
-  %q{make release RELEASE_VERSION=},
-  "actions/attest@",
-  %q{gh release upload "${RELEASE_TAG}"},
-  "gh attestation verify",
-  %q{gh release edit "${RELEASE_TAG}" --draft=false},
-].map { |mark| release_steps.index { |step| "#{step["uses"]}\n#{step["run"]}".include?(mark) } }
-unless order.all? && order == order.sort.uniq
-  abort "release must build, attest, attach, verify, and publish in that order"
+abort "cask must only read the inspected release and signed artifact" unless jobs.dig("cask", "permissions") == {"actions"=>"read", "contents"=>"read", "attestations"=>"read"}
+
+chain = {
+  "plan"=>%w[verify], "build"=>%w[verify plan], "sign"=>%w[plan build],
+  "trial"=>%w[plan sign], "attest"=>%w[plan sign trial], "publish"=>%w[plan sign attest],
+  "inspect"=>%w[plan publish], "cask"=>%w[plan sign inspect]
+}
+chain.each do |name, dependencies|
+  abort "wrong dependencies for #{name}" unless Array(jobs.dig(name, "needs")).sort == dependencies.sort
 end
-attest = release_steps[order[1]]
-fresh = active.merge("steps.sign.outputs.built" => "true")
-reused = active.merge("steps.sign.outputs.built" => "")
-unless condition(attest["if"], github("push", "10", fresh)) && !condition(attest["if"], github("push", "11", reused))
-  abort "release must attest only an asset that this run built"
+context = github("push", "8", {
+  "cancelled()"=>false, "needs.verify.result"=>"success", "needs.plan.result"=>"success",
+  "needs.plan.outputs.version"=>"1.2.3", "needs.plan.outputs.notes-id"=>"101",
+  "needs.build.outputs.artifact-id"=>"102", "needs.sign.outputs.artifact-id"=>"103",
+  "needs.trial.result"=>"success", "needs.publish.outputs.state"=>"complete"
+})
+enabled = lambda { |name, changes| condition(jobs.fetch(name)["if"], context.merge(changes)) }
+chain.each_key { |name| abort "#{name} must run for a release" unless enabled.call(name, {}) }
+%w[plan sign attest publish].each do |name|
+  [github("workflow_dispatch","9"), github("pull_request","10"), {"github.ref"=>"refs/heads/topic"}].each do |event|
+    abort "#{name} must only run on pushes to main" if enabled.call(name, event)
+  end
 end
-tap_commit = release_steps.find { |step| step["uses"].to_s.start_with?("pgaskin/push-signed-commits@") }
-unless tap_commit && tap_commit.dig("with", "app-key").to_s.gsub(/\s+/, "") == "${{secrets.UINAF_CI_APP_PRIVATE_KEY}}"
-  abort "the Homebrew tap commit must be signed with the uinaf-ci app key"
+manual = github("workflow_dispatch", "9", {"needs.plan.result"=>"skipped", "needs.plan.outputs.version"=>""})
+abort "dispatch must rehearse packaging after verification" unless enabled.call("build", manual) && !enabled.call("build", manual.merge("needs.verify.result"=>"failure"))
+abort "empty plan must stop before packaging" if enabled.call("build", {"needs.plan.outputs.version"=>""})
+abort "failed verification must block packaging" if enabled.call("build", {"needs.verify.result"=>"failure"})
+abort "cancelled workflow must stop" if enabled.call("build", {"cancelled()"=>true})
+abort "missing signed artifact" if enabled.call("attest", {"needs.sign.outputs.artifact-id"=>""})
+%w[failure skipped cancelled].each do |result|
+  abort "only attest tested bytes" if enabled.call("attest", {"needs.trial.result"=>result})
 end
-smoke = release_steps.find { |step| step["run"].to_s.include?("brew install --cask uinaf/tap/slopwake") }
-abort "the Homebrew smoke must not auto-update Homebrew" unless smoke && smoke.dig("env", "HOMEBREW_NO_AUTO_UPDATE").to_s == "1"
+["", "draft", "superseded"].each do |state|
+  abort "inspect only complete releases" if enabled.call("inspect", {"needs.publish.outputs.state"=>state})
+end
+abort "cask must require successful inspection" if jobs.fetch("cask").key?("if")
+
+archive = "slopwake-1.2.3-macos-universal.zip"
+manifest = {"tag"=>"v1.2.3", "checksums"=>"SHA256SUMS", "archives"=>archive}
+inputs = {
+  "sign"=>{"version"=>"1.2.3", "artifact-id"=>"102"},
+  "publish"=>manifest.merge("artifact-id"=>"103", "notes-id"=>"101"),
+  "inspect"=>manifest, "cask"=>{"version"=>"1.2.3", "artifact-id"=>"103"}
+}
+inputs.each do |name, expected|
+  actual = jobs.fetch(name).fetch("with").transform_values { |value| resolve(value, context) }
+  abort "#{name} must use the planned version and same-run artifacts" unless actual == expected
+end
+%w[verify-product build trial].each do |name|
+  job = jobs.fetch(name)
+  abort "honor CI_RUNNER_MACOS in #{name}" unless resolve(job["runs-on"], {"vars.CI_RUNNER_MACOS"=>"custom"}) == "custom" && resolve(job["runs-on"], {"vars.CI_RUNNER_MACOS"=>""}) == "zci-macos"
+  abort "select Xcode 27.3 in #{name}" unless job.fetch("steps").any? { |step| step.dig("with", "xcode-version") == "27.3" }
+end
+build = jobs.fetch("build")
+abort "expose the unsigned upload ID" unless build.dig("outputs", "artifact-id") == '${{ steps.upload.outputs.artifact-id }}'
+upload = build.fetch("steps").find { |step| step["id"] == "upload" }
+abort "upload only unsigned.zip" unless upload.dig("with", "path") == "unsigned.zip" && upload["uses"].start_with?("actions/upload-artifact@")
+commands = build.fetch("steps").map { |step| step["run"] }.compact
+unless commands == ['make build RELEASE_VERSION="$VERSION" BUILD_NUMBER="$GITHUB_RUN_NUMBER"',
+                    'ditto -c -k --keepParent DerivedData/Build/Build/Products/Release/slopwake.app unsigned.zip']
+  abort "package the versioned unsigned release build"
+end
+version = build.fetch("steps").find { |step| step["run"] == commands.first }.dig("env","VERSION")
+abort "stamp the planned version" unless resolve(version, context) == "1.2.3" && resolve(version, manual) == "0.0.1"
+%w[trial attest].each do |name|
+  steps = jobs.fetch(name).fetch("steps")
+  abort "require every #{name} step" if steps.any? { |step| step["if"] || step["continue-on-error"] }
+  download = steps.find { |step| step["uses"].to_s.start_with?("actions/download-artifact@") }
+  abort "#{name} must download by signed ID" unless resolve(download.dig("with", "artifact-ids"), context) == "103" && download.dig("with","path") == "dist"
+end
+trial = jobs.dig("trial", "steps")
+abort "verify the signed checksum before smoke" unless trial.any? { |step| step["run"] == "shasum -a 256 -c SHA256SUMS" && step["working-directory"] == "dist" }
+extract = trial.find { |step| step["run"].to_s.start_with?("ditto -x") }
+abort "smoke the signed ZIP" unless resolve(extract.dig("env", "ARCHIVE"), context) == archive && trial.last["run"] == "scripts/smoke-installed-app.sh trial/slopwake.app"
+attest = jobs.dig("attest", "steps")
+unless attest.size == 2 && attest.last["uses"].start_with?("actions/attest@") && resolve(attest.last.dig("with", "subject-path"), context) == "dist/#{archive}"
+  abort "attest only the signed universal ZIP"
+end
 RUBY
 grep -Fq -- '--use-cache' scripts/generate-project.sh
 grep -Fq -- '--cache-path "${cache_path}"' scripts/generate-project.sh
@@ -223,27 +265,13 @@ for package_flag in -disableAutomaticPackageResolution -skipPackageUpdates; do
 done
 grep -Fq '"${app}/Contents/MacOS/slopwake" &' scripts/smoke-installed-app.sh
 
-version="$(sed -n '1p' VERSION)"
-[[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-  echo "error: VERSION must contain one stable semantic version" >&2
-  exit 1
-}
 project_version="$(sed -n 's/^        MARKETING_VERSION: //p' project.yml)"
-[[ "${project_version}" == "${version}" ]] || {
-  echo "error: VERSION and project.yml MARKETING_VERSION differ" >&2
+[[ "${project_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+  echo "error: project.yml must provide a stable local build version" >&2
   exit 1
 }
-
-fixture_root="$(mktemp -d)"
-trap 'rm -rf "${fixture_root}"' EXIT
-tap_root="${fixture_root}/tap"
-archive="${fixture_root}/slopwake-1.2.3-macos-universal.zip"
-mkdir -p "${tap_root}"
-git -C "${tap_root}" init -q
-printf 'slopwake release fixture\n' >"${archive}"
-scripts/update-homebrew-cask.sh 1.2.3 "${archive}" "${tap_root}" >/dev/null
-ruby -c "${tap_root}/Casks/slopwake.rb" >/dev/null
-expected_checksum="$(shasum -a 256 "${archive}" | awk '{print $1}')"
-grep -q "sha256 \"${expected_checksum}\"" "${tap_root}/Casks/slopwake.rb"
+grep -Fq 'CODE_SIGNING_ALLOWED=NO' Makefile
+grep -Fq 'MARKETING_VERSION=$(RELEASE_VERSION)' Makefile
+grep -Fq 'CURRENT_PROJECT_VERSION=$(BUILD_NUMBER)' Makefile
 
 echo "release contract ok"
