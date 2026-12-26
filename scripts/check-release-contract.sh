@@ -193,7 +193,7 @@ context = github("push", "8", {
   "cancelled()"=>false, "needs.verify.result"=>"success", "needs.plan.result"=>"success",
   "needs.plan.outputs.version"=>"1.2.3", "needs.plan.outputs.notes-id"=>"101",
   "needs.build.outputs.artifact-id"=>"102", "needs.sign.outputs.artifact-id"=>"103",
-  "needs.trial.result"=>"success", "needs.publish.outputs.state"=>"complete"
+  "needs.sign.result"=>"success", "needs.trial.result"=>"success", "needs.publish.outputs.state"=>"complete"
 })
 enabled = lambda { |name, changes| condition(jobs.fetch(name)["if"], context.merge(changes)) }
 chain.each_key { |name| abort "#{name} must run for a release" unless enabled.call(name, {}) }
@@ -209,6 +209,7 @@ abort "failed verification must block packaging" if enabled.call("build", {"need
 abort "cancelled workflow must stop" if enabled.call("build", {"cancelled()"=>true})
 abort "missing signed artifact" if enabled.call("attest", {"needs.sign.outputs.artifact-id"=>""})
 %w[failure skipped cancelled].each do |result|
+  abort "trial requires successful signing" if enabled.call("trial", {"needs.sign.result"=>result})
   abort "only attest tested bytes" if enabled.call("attest", {"needs.trial.result"=>result})
 end
 ["", "draft", "superseded"].each do |state|
