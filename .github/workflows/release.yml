@@ -123,14 +123,14 @@ jobs:
 
       - name: Scan
         if: ${{ !cancelled() }}
-        uses: uinaf/.github/.github/actions/scan@ed5aface1edc60cb32f1af3c863fa2f3a8c5debb # v4.13.0
+        uses: uinaf/.github/.github/actions/scan@5f4268347199c4c553f02de23af21d7cebd6355d # v4.14.1
 
   plan:
     needs: verify
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
-    uses: uinaf/.github/.github/workflows/plan-cli.yml@ed5aface1edc60cb32f1af3c863fa2f3a8c5debb # v4.13.0
+    uses: uinaf/.github/.github/workflows/plan-cli.yml@5f4268347199c4c553f02de23af21d7cebd6355d # v4.14.1
 
   build:
     needs: [verify, plan]
@@ -169,7 +169,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: uinaf/.github/.github/workflows/sign-app.yml@ed5aface1edc60cb32f1af3c863fa2f3a8c5debb # v4.13.0
+    uses: uinaf/.github/.github/workflows/sign-app.yml@5f4268347199c4c553f02de23af21d7cebd6355d # v4.14.1
     with:
       artifact-id: ${{ needs.build.outputs.artifact-id }}
       version: ${{ needs.plan.outputs.version }}
@@ -229,7 +229,7 @@ jobs:
       actions: read
       contents: write
       attestations: read
-    uses: uinaf/.github/.github/workflows/publish-cli.yml@ed5aface1edc60cb32f1af3c863fa2f3a8c5debb # v4.13.0
+    uses: uinaf/.github/.github/workflows/publish-cli.yml@5f4268347199c4c553f02de23af21d7cebd6355d # v4.14.1
     with:
       artifact-id: ${{ needs.sign.outputs.artifact-id }}
       notes-id: ${{ needs.plan.outputs.notes-id }}
@@ -243,7 +243,7 @@ jobs:
     permissions:
       contents: read
       attestations: read
-    uses: uinaf/.github/.github/workflows/inspect-release.yml@ed5aface1edc60cb32f1af3c863fa2f3a8c5debb # v4.13.0
+    uses: uinaf/.github/.github/workflows/inspect-release.yml@5f4268347199c4c553f02de23af21d7cebd6355d # v4.14.1
     with:
       tag: v${{ needs.plan.outputs.version }}
       checksums: SHA256SUMS
@@ -255,7 +255,7 @@ jobs:
       actions: read
       contents: read
       attestations: read
-    uses: uinaf/.github/.github/workflows/update-cask.yml@ed5aface1edc60cb32f1af3c863fa2f3a8c5debb # v4.13.0
+    uses: uinaf/.github/.github/workflows/update-cask.yml@5f4268347199c4c553f02de23af21d7cebd6355d # v4.14.1
     with:
       version: ${{ needs.plan.outputs.version }}
       artifact-id: ${{ needs.sign.outputs.artifact-id }}
