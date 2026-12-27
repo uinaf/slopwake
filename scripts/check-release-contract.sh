@@ -222,7 +222,7 @@ manifest = {"tag"=>"v1.2.3", "checksums"=>"SHA256SUMS", "archives"=>archive}
 inputs = {
   "sign"=>{"version"=>"1.2.3", "artifact-id"=>"102"},
   "publish"=>manifest.merge("artifact-id"=>"103", "notes-id"=>"101"),
-  "inspect"=>manifest, "cask"=>{"version"=>"1.2.3", "artifact-id"=>"103"}
+  "inspect"=>manifest.merge("require-bloodletter"=>true), "cask"=>{"version"=>"1.2.3", "artifact-id"=>"103"}
 }
 inputs.each do |name, expected|
   actual = jobs.fetch(name).fetch("with").transform_values { |value| resolve(value, context) }
