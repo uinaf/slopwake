@@ -172,8 +172,15 @@ calls.each do |name, target|
   abort "pin #{target} by SHA" unless ref.match?(%r{\Auinaf/\.github/\.github/workflows/#{target}\.yml@[a-f0-9]{40}\z})
 end
 abort "deny permissions by default" unless workflow["permissions"] == {}
+release_keys = {
+  "sign"=>%w[APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64 APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD APPLE_NOTARY_API_KEY_P8_BASE64],
+  "cask"=>%w[UINAF_CI_APP_PRIVATE_KEY]
+}
 jobs.each do |name, job|
-  abort "keep credentials out of #{name}" if job.key?("secrets") || job.key?("environment") || job.to_s.include?("secrets.")
+  expected_keys = release_keys.fetch(name, []).to_h { |key| [key, "${{ secrets.#{key} }}"] }
+  abort "unexpected release secrets for #{name}" unless job.fetch("secrets", {}) == expected_keys
+  other = job.reject { |key, _| key == "secrets" }
+  abort "keep credentials out of #{name}" if job.key?("environment") || other.to_s.match?(/\bsecrets\s*[.\[]/i)
   abort "#{name} must propagate failures" if job["continue-on-error"]
   writes = job.fetch("permissions").select { |_, access| access == "write" }.keys.sort
   expected = {"publish"=>["contents"], "attest"=>%w[attestations id-token]}
