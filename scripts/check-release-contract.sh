@@ -166,7 +166,7 @@ unless release_runs.map(&:first).uniq.size == 1 && release_runs.none?(&:last) &&
 end
 abort "PR verification must not queue behind itself" unless %w[1 2].map { |id| concurrency(workflow, github("pull_request", id)).first }.uniq.size == 2
 
-calls = {"plan"=>"plan-cli", "sign"=>"sign-app", "publish"=>"publish-cli", "inspect"=>"inspect-release", "cask"=>"update-cask"}
+calls = {"plan"=>"plan-track", "sign"=>"sign-app", "publish"=>"publish-track", "inspect"=>"inspect-release", "cask"=>"update-cask"}
 calls.each do |name, target|
   ref = jobs.fetch(name).fetch("uses")
   abort "pin #{target} by SHA" unless ref.match?(%r{\Auinaf/\.github/\.github/workflows/#{target}\.yml@[a-f0-9]{40}\z})
@@ -199,6 +199,7 @@ end
 context = github("push", "8", {
   "cancelled()"=>false, "needs.verify.result"=>"success", "needs.plan.result"=>"success",
   "needs.plan.outputs.version"=>"1.2.3", "needs.plan.outputs.notes-id"=>"101",
+  "needs.plan.outputs.binding"=>"sha256:" + "a" * 64,
   "needs.build.outputs.artifact-id"=>"102", "needs.sign.outputs.artifact-id"=>"103",
   "needs.sign.result"=>"success", "needs.trial.result"=>"success", "needs.publish.outputs.state"=>"complete"
 })
@@ -228,8 +229,9 @@ archive = "slopwake-1.2.3-macos-universal.zip"
 manifest = {"tag"=>"v1.2.3", "checksums"=>"SHA256SUMS", "archives"=>archive}
 inputs = {
   "sign"=>{"version"=>"1.2.3", "artifact-id"=>"102"},
-  "publish"=>manifest.merge("artifact-id"=>"103", "notes-id"=>"101"),
-  "inspect"=>manifest.merge("require-bloodletter"=>true), "cask"=>{"version"=>"1.2.3", "artifact-id"=>"103"}
+  "publish"=>{"artifact-id"=>"103", "notes-id"=>"101", "binding"=>"sha256:" + "a" * 64},
+  "inspect"=>manifest.merge("require-bloodletter"=>true),
+  "cask"=>{"version"=>"1.2.3", "artifact-id"=>"103", "notes-id"=>"101", "binding"=>"sha256:" + "a" * 64}
 }
 inputs.each do |name, expected|
   actual = jobs.fetch(name).fetch("with").transform_values { |value| resolve(value, context) }
