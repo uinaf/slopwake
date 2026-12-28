@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "tracks": [
+    {
+      "name": "stable",
+      "prefix": "v",
+      "preset": "conventionalcommits",
+      "patch": ["refactor"],
+      "literalPatch": true,
+      "noteTypes": [],
+      "preOne": false,
+      "latest": true,
+      "title": "{tag}",
+      "notes": "commits",
+      "manifest": "SHA256SUMS",
+      "assets": ["slopwake-{version}-macos-universal.zip"],
+      "package": "",
+      "destination": "tap"
+    }
+  ]
+}
