@@ -130,7 +130,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
-    uses: uinaf/.github/.github/workflows/plan-track.yml@88bf5a9afc7d1b476d9a365cb1f5e0fc88945b8d # v4.27.0
+    uses: uinaf/.github/.github/workflows/plan-track.yml@298e43ad0ae5538a837fde2d30486e6906e8fb0d # v4.30.0
 
   build:
     needs: [verify, plan]
@@ -169,7 +169,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: uinaf/.github/.github/workflows/sign-app.yml@7451affa682cc6a515d0d65dd6a07db7b393c668 # v4.24.2
+    uses: uinaf/.github/.github/workflows/sign-app.yml@298e43ad0ae5538a837fde2d30486e6906e8fb0d # v4.30.0
     secrets:
       APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64 }}
       APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
@@ -233,7 +233,7 @@ jobs:
       actions: read
       contents: write
       attestations: read
-    uses: uinaf/.github/.github/workflows/publish-track.yml@88bf5a9afc7d1b476d9a365cb1f5e0fc88945b8d # v4.27.0
+    uses: uinaf/.github/.github/workflows/publish-track.yml@298e43ad0ae5538a837fde2d30486e6906e8fb0d # v4.30.0
     with:
       artifact-id: ${{ needs.sign.outputs.artifact-id }}
       notes-id: ${{ needs.plan.outputs.notes-id }}
@@ -258,7 +258,7 @@ jobs:
       actions: read
       contents: read
       attestations: read
-    uses: uinaf/.github/.github/workflows/update-cask.yml@f188ceebbc2d5cc422fed3ae8d134fa45f9359e3 # v4.28.0
+    uses: uinaf/.github/.github/workflows/update-cask.yml@298e43ad0ae5538a837fde2d30486e6906e8fb0d # v4.30.0
     secrets:
       UINAF_CI_APP_PRIVATE_KEY: ${{ secrets.UINAF_CI_APP_PRIVATE_KEY }}
     with:
