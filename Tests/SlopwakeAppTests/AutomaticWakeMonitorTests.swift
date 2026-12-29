@@ -13,7 +13,7 @@ final class AutomaticWakeMonitorTests: XCTestCase {
         let source = FakeProcessSnapshotSource(result: SystemProcessSnapshot(
             processes: [
                 sample(pid: 5, name: "opencode"), sample(pid: 6, name: "codex"),
-                sample(pid: 7, name: "claude"), sample(pid: 8, name: "cursor-agent")
+                sample(pid: 7, name: "claude"), sample(pid: 8, name: "agent-host-2.0.31-macos-aarch64")
             ],
             unavailableProcessIdentifiers: []
         ))
@@ -32,15 +32,15 @@ final class AutomaticWakeMonitorTests: XCTestCase {
             monitor.detectionModes[surface] = .active
             XCTAssertFalse(monitor.state.shouldHold)
         }
-        monitor.detectionModes[.cursorCLI] = .running
+        monitor.detectionModes[.grokBuildCLI] = .running
         monitor.detectionModes[.claudeDesktop] = .running
         seconds.withLock { $0 = 3_600 }
         await monitor.poll()
-        XCTAssertEqual(monitor.state.sources.map(\.surface), [.claudeDesktop, .cursorCLI])
+        XCTAssertEqual(monitor.state.sources.map(\.surface), [.claudeDesktop, .grokBuildCLI])
         source.setResult(nil)
         seconds.withLock { $0 = 3_605 }
         await monitor.poll()
-        XCTAssertEqual(monitor.state.sources.map(\.surface), [.claudeDesktop, .cursorCLI])
+        XCTAssertEqual(monitor.state.sources.map(\.surface), [.claudeDesktop, .grokBuildCLI])
         seconds.withLock { $0 = 5_400 }
         await monitor.poll()
         XCTAssertEqual(monitor.state.sources.map(\.surface), [.claudeDesktop])

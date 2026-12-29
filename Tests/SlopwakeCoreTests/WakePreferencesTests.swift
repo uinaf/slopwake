@@ -58,10 +58,20 @@ final class WakePreferencesTests: XCTestCase {
         }
     }
 
+    func testGrokBuildKeepsIndependentCursorSettings() {
+        withDefaults { defaults in
+            defaults.set(false, forKey: "detector.cursorDesktop.enabled")
+            defaults.set(true, forKey: "detector.cursorCLI.enabled")
+            let modes = WakePreferences.load(from: defaults).detectionModes
+            XCTAssertEqual(modes[.grokBuildDesktop], .off)
+            XCTAssertEqual(modes[.grokBuildCLI], .active)
+        }
+    }
+
     func testPreferencesRoundTripWithoutSessionState() {
         withDefaults { defaults in
             var preferences = WakePreferences(
-                enabledSurfaces: Set([.opencodeCLI, .claudeDesktop, .cursorCLI]),
+                enabledSurfaces: Set([.opencodeCLI, .claudeDesktop, .grokBuildCLI]),
                 preventsDisplaySleep: true,
                 batteryCutoffPercentage: nil,
                 startsAtLogin: true

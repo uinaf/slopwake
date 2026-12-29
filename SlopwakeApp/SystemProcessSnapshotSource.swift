@@ -116,6 +116,18 @@ struct SystemProcessSnapshotSource: ProcessSnapshotSourcing {
         guard nameLength > 0 else {
             return .unavailable
         }
+        var executableName = String(
+            decoding: nameBuffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) },
+            as: UTF8.self
+        )
+        // proc_name truncates at 31 bytes. Longer Grok versions lose the architecture suffix.
+        if nameLength == 31 && executableName.hasPrefix("agent-host-") {
+            var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+            if proc_pidpath(processIdentifier, &path, UInt32(path.count)) > 0,
+               let basename = path.prefix(while: { $0 != 0 }).split(separator: UInt8(ascii: "/")).last {
+                executableName = String(decoding: basename, as: UTF8.self)
+            }
+        }
 
         let startTimeMicroseconds = bsdInfo.pbi_start_tvsec.multipliedReportingOverflow(by: 1_000_000)
         guard !startTimeMicroseconds.overflow else {
@@ -146,10 +158,7 @@ struct SystemProcessSnapshotSource: ProcessSnapshotSourcing {
                 startTimeMicroseconds: fullStartTime.partialValue
             ),
             parentProcessIdentifier: bsdInfo.pbi_ppid == 0 ? nil : Int32(bsdInfo.pbi_ppid),
-            executableName: String(
-                decoding: nameBuffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) },
-                as: UTF8.self
-            ),
+            executableName: executableName,
             bundleIdentifier: bundleIdentifier,
             hasControllingTerminal: bsdInfo.pbi_flags & terminalFlags != 0,
             cumulativeCPUTimeNanoseconds: cpuTimeNanoseconds

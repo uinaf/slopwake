@@ -29,7 +29,7 @@ The installer checks the digest, signature, and Gatekeeper, then installs to
 
 - Manual hold for a chosen time.
 - Pause automatic holds for a while or until resumed.
-- Independent desktop and command-line settings for OpenCode, Codex, Claude, and Cursor.
+- Independent desktop and command-line settings for OpenCode, Codex, Claude, and Grok Build.
 - Display sleep stays allowed by default.
 - Battery cutoff, or off.
 - Start at Login: opt-in.
@@ -44,6 +44,9 @@ Under **Detectors**, choose **Desktop** or **Command line** for each agent:
   **Background CLI services can keep both awake indefinitely.**
 
 Automatic pause and battery cutoff still apply. Other holds keep their usual display setting.
+
+Grok Build inherits your Cursor settings. The CLI detector supports unified and
+standalone Grok binaries. The legacy Cursor CLI is no longer supported.
 
 ## Privacy
 

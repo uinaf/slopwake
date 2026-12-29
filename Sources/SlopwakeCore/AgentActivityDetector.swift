@@ -7,8 +7,9 @@ public enum AgentSurface: String, CaseIterable, Hashable, Sendable {
     case codexCLI
     case claudeDesktop
     case claudeCLI
-    case cursorDesktop
-    case cursorCLI
+    // Keep the pre-rebrand identifiers used in saved detector preferences.
+    case grokBuildDesktop = "cursorDesktop"
+    case grokBuildCLI = "cursorCLI"
 
     public var displayName: String {
         switch self {
@@ -18,8 +19,8 @@ public enum AgentSurface: String, CaseIterable, Hashable, Sendable {
         case .codexCLI: "Codex CLI"
         case .claudeDesktop: "Claude Desktop"
         case .claudeCLI: "Claude CLI"
-        case .cursorDesktop: "Cursor Desktop"
-        case .cursorCLI: "Cursor CLI"
+        case .grokBuildDesktop: "Grok Build Desktop"
+        case .grokBuildCLI: "Grok Build CLI"
         }
     }
 }
@@ -375,7 +376,7 @@ public struct AgentActivityDetector: Sendable {
     ) -> [AgentProcessSample] {
         let workerNames: Set<String>
         switch surface {
-        case .claudeDesktop, .cursorDesktop:
+        case .claudeDesktop, .grokBuildDesktop:
             return [root]
         case .opencodeDesktop:
             workerNames = Self.opencodeDesktopWorkerNames
@@ -467,12 +468,17 @@ public struct AgentActivityDetector: Sendable {
     }
 
     private func cliSurface(for executableName: String) -> AgentSurface? {
-        switch executableName.lowercased() {
-        case "opencode", "opencode-cli": .opencodeCLI
-        case "codex": .codexCLI
-        case "claude": .claudeCLI
-        case "cursor", "cursor-agent", "grok-build": .cursorCLI
-        default: nil
+        let name = executableName.lowercased()
+        switch name {
+        case "opencode", "opencode-cli": return .opencodeCLI
+        case "codex": return .codexCLI
+        case "claude": return .claudeCLI
+        case "grok-build", "grok-macos-aarch64", "grok-macos-x86_64": return .grokBuildCLI
+        default:
+            guard name.hasPrefix("agent-host-"),
+                  name.wholeMatch(of: #/agent-host-[0-9]+\.[0-9]+\.[0-9]+-macos-(aarch64|x86_64)/#) != nil
+            else { return nil }
+            return .grokBuildCLI
         }
     }
 
@@ -487,7 +493,7 @@ public struct AgentActivityDetector: Sendable {
         case .opencodeCLI: desktopSurface = .opencodeDesktop
         case .codexCLI: desktopSurface = .codexDesktop
         case .claudeCLI: desktopSurface = .claudeDesktop
-        case .cursorCLI: desktopSurface = .cursorDesktop
+        case .grokBuildCLI: desktopSurface = .grokBuildDesktop
         default: return false
         }
         return desktopRoots[desktopSurface, default: []].contains { root in
@@ -565,7 +571,7 @@ public struct AgentActivityDetector: Sendable {
         "ai.opencode.desktop.dev": .opencodeDesktop,
         "com.openai.codex": .codexDesktop,
         "com.anthropic.claudefordesktop": .claudeDesktop,
-        "com.todesktop.230313mzl4w4u92": .cursorDesktop,
+        "com.todesktop.230313mzl4w4u92": .grokBuildDesktop,
     ]
 
     private static let claudeLocalAgentNames: Set<String> = [

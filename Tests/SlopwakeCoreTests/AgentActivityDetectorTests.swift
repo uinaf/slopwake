@@ -281,7 +281,30 @@ final class AgentActivityDetectorTests: XCTestCase {
         )
     }
 
-    func testGrokBuildCLIMapsToCursorCLIAndRemoteCodexExecServerCountsAsDesktop() {
+    func testGrokBuildBinariesAndRetiredAliasesInBothModes() {
+        let supported = [
+            "agent-host-2.0.31-macos-aarch64", "agent-host-2.0.123-macos-x86_64",
+            "grok-macos-aarch64", "grok-macos-x86_64", "grok-build"
+        ]
+        let ignored = [
+            "cursor", "cursor-agent", "agent", "node", "agent-host", "grok",
+            "agent-host-2.0.31-linux-aarch64", "agent-host-2.0.31-macos-aarch64-helper",
+            "agent-host-other-macos-x86_64", "agent-host-2.0.123-macos-aarch6"
+        ]
+        for name in supported + ignored {
+            var detector = AgentActivityDetector()
+            var modes = DetectionModes()
+            modes[.grokBuildCLI] = .running
+            let idle = detector.update(processes: [sample(pid: 10, name: name, cpu: 0)], at: time(0))
+            let running = detector.resolve(activity: idle, modes: modes, runningBundles: [], at: time(0))
+            let active = detector.update(processes: [sample(pid: 10, name: name, cpu: 60_000_000)], at: time(5))
+            let expected: [AgentSurface] = supported.contains(name) ? [.grokBuildCLI] : []
+            XCTAssertEqual(running.sources.map(\.surface), expected, name)
+            XCTAssertEqual(active.sources.map(\.surface), expected, name)
+        }
+    }
+
+    func testGrokBuildCLIAndRemoteCodexExecServerCountsAsDesktop() {
         var detector = AgentActivityDetector()
         let launchShell = sample(pid: 310, parent: 1, name: "sh")
         let appServer = sample(pid: 311, parent: 310, name: "codex", cpu: 100)
@@ -306,7 +329,7 @@ final class AgentActivityDetectorTests: XCTestCase {
         XCTAssertTrue(active.shouldHold)
         XCTAssertEqual(
             Set(active.sources.map(\.surface)),
-            Set([.codexDesktop, .cursorCLI])
+            Set([.codexDesktop, .grokBuildCLI])
         )
     }
 
@@ -660,7 +683,7 @@ final class AgentActivityDetectorTests: XCTestCase {
         )
     }
 
-    func testCursorDesktopChildIsNotAlsoReportedAsCursorCLI() {
+    func testGrokBuildDesktopChildIsNotAlsoReportedAsCLI() {
         var detector = AgentActivityDetector()
         let desktop = sample(
             pid: 40,
@@ -668,11 +691,14 @@ final class AgentActivityDetectorTests: XCTestCase {
             bundle: "com.todesktop.230313mzl4w4u92",
             cpu: 100
         )
-        let child = sample(pid: 41, parent: 40, name: "cursor-agent", terminal: false)
+        let child = sample(pid: 41, parent: 40, name: "agent-host-2.0.31-macos-aarch64", terminal: false)
 
         let result = detector.update(processes: [desktop, child], at: time(0))
         XCTAssertFalse(result.shouldHold)
         XCTAssertTrue(result.sources.isEmpty)
+        var modes = DetectionModes()
+        modes[.grokBuildCLI] = .running
+        XCTAssertFalse(detector.resolve(activity: result, modes: modes, runningBundles: [], at: time(0)).shouldHold)
     }
 
     func testDesktopHelperCPUDoesNotCountAsRootActivity() {
@@ -713,7 +739,7 @@ final class AgentActivityDetectorTests: XCTestCase {
         let baseline = sample(
             pid: 41,
             parent: 40,
-            name: "cursor-agent",
+            name: "agent-host-2.0.31-macos-aarch64",
             terminal: true,
             cpu: 200
         )
@@ -726,14 +752,14 @@ final class AgentActivityDetectorTests: XCTestCase {
                     sample(
                         pid: 41,
                         parent: 40,
-                        name: "cursor-agent",
+                        name: "agent-host-2.0.31-macos-aarch64",
                         terminal: true,
                         cpu: 50_000_200
                     ),
                 ],
                 at: time(1)
             ),
-            state(.cursorCLI, .activeProcess)
+            state(.grokBuildCLI, .activeProcess)
         )
     }
 
@@ -766,7 +792,7 @@ final class AgentActivityDetectorTests: XCTestCase {
                 ],
                 at: time(1)
             ),
-            state(.cursorDesktop, .activeProcess)
+            state(.grokBuildDesktop, .activeProcess)
         )
     }
 
@@ -794,25 +820,25 @@ final class AgentActivityDetectorTests: XCTestCase {
     func testMultipleAutomaticSourcesAreUnionedAndExitIndependently() {
         var detector = AgentActivityDetector()
         let codexBaseline = sample(pid: 50, name: "codex", terminal: false, cpu: 100)
-        let cursorBaseline = sample(pid: 60, name: "cursor-agent", terminal: false, cpu: 100)
-        _ = detector.update(processes: [codexBaseline, cursorBaseline], at: time(0))
+        let grokBaseline = sample(pid: 60, name: "grok-macos-aarch64", terminal: false, cpu: 100)
+        _ = detector.update(processes: [codexBaseline, grokBaseline], at: time(0))
 
         let both = detector.update(
             processes: [
                 sample(pid: 50, name: "codex", terminal: false, cpu: 50_000_100),
-                sample(pid: 60, name: "cursor-agent", terminal: false, cpu: 50_000_100),
+                sample(pid: 60, name: "grok-macos-aarch64", terminal: false, cpu: 50_000_100),
             ],
             at: time(1)
         )
-        XCTAssertEqual(Set(both.sources.map(\.surface)), Set([.codexCLI, .cursorCLI]))
+        XCTAssertEqual(Set(both.sources.map(\.surface)), Set([.codexCLI, .grokBuildCLI]))
         XCTAssertTrue(both.shouldHold)
 
         XCTAssertEqual(
             detector.update(
-                processes: [sample(pid: 60, name: "cursor-agent", terminal: false, cpu: 100_000_100)],
+                processes: [sample(pid: 60, name: "grok-macos-aarch64", terminal: false, cpu: 100_000_100)],
                 at: time(2)
             ),
-            state(.cursorCLI, .activeProcess)
+            state(.grokBuildCLI, .activeProcess)
         )
     }
 
@@ -839,20 +865,20 @@ final class AgentActivityDetectorTests: XCTestCase {
     func testClockRegressionDoesNotExpireRecentActivity() {
         var detector = AgentActivityDetector()
         _ = detector.update(
-            processes: [sample(pid: 80, name: "cursor", terminal: true, cpu: 100)],
+            processes: [sample(pid: 80, name: "grok-macos-x86_64", terminal: true, cpu: 100)],
             at: time(100)
         )
         _ = detector.update(
-            processes: [sample(pid: 80, name: "cursor", terminal: true, cpu: 50_000_100)],
+            processes: [sample(pid: 80, name: "grok-macos-x86_64", terminal: true, cpu: 50_000_100)],
             at: time(101)
         )
 
         XCTAssertEqual(
             detector.update(
-                processes: [sample(pid: 80, name: "cursor", terminal: true, cpu: 50_000_100)],
+                processes: [sample(pid: 80, name: "grok-macos-x86_64", terminal: true, cpu: 50_000_100)],
                 at: time(99)
             ),
-            state(.cursorCLI, .recentActivity)
+            state(.grokBuildCLI, .recentActivity)
         )
     }
 
