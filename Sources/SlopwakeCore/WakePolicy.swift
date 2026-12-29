@@ -92,6 +92,10 @@ public enum WakeMenuStatus: Equatable, Sendable {
 }
 
 public struct WakePolicyState: Equatable, Sendable {
+    public var requiresDisplayAwake: Bool {
+        shouldHold && !isAutomaticPaused && sources.contains { $0.evidence == .appRunning }
+    }
+
     public let shouldHold: Bool
     public let status: WakeMenuStatus
     public let sources: [AutomaticWakeSource]

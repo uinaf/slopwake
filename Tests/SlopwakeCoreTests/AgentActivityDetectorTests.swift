@@ -66,6 +66,23 @@ final class AgentActivityDetectorTests: XCTestCase {
         )
     }
 
+    func testOpenCodeQuitDropsRecentDesktopActivityButKeepsIndependentCLI() {
+        let cli = AutomaticWakeSource(surface: .opencodeCLI, evidence: .activeProcess)
+        let activity = AutomaticWakeState(shouldHold: true, sources: [
+            cli, AutomaticWakeSource(surface: .opencodeDesktop, evidence: .recentActivity)
+        ])
+        let running = AgentActivityDetector.usingOpenCodePresence(
+            insteadOfActivityIn: activity, runningBundles: ["ai.opencode.desktop"]
+        )
+        XCTAssertEqual(running.sources, [
+            cli, AutomaticWakeSource(surface: .opencodeDesktop, evidence: .appRunning)
+        ])
+        let closed = AgentActivityDetector.usingOpenCodePresence(
+            insteadOfActivityIn: activity, runningBundles: []
+        )
+        XCTAssertEqual(closed, AutomaticWakeState(shouldHold: true, sources: [cli]))
+    }
+
     func testOpenCodeServiceDetectsActiveTreeAndIgnoresIdleCodexDaemon() {
         var detector = AgentActivityDetector()
         let codexUpdater = sample(pid: 96_999, parent: 1, name: "codex", terminal: false, cpu: 100)

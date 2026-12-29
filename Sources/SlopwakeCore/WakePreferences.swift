@@ -7,6 +7,7 @@ public struct WakePreferences: Equatable, Sendable {
 
     public var enabledSurfaces: Set<AgentSurface>
     public var preventsDisplaySleep: Bool
+    public var keepsOpenCodeAwake = false
     public var batteryCutoffPercentage: Int?
     public var startsAtLogin: Bool
 
@@ -52,12 +53,13 @@ public struct WakePreferences: Equatable, Sendable {
             cutoff = persisted == 0 ? nil : persisted
         }
 
-        let preferences = WakePreferences(
+        var preferences = WakePreferences(
             enabledSurfaces: enabledSurfaces,
             preventsDisplaySleep: defaults.bool(forKey: Keys.preventsDisplaySleep),
             batteryCutoffPercentage: cutoff,
             startsAtLogin: defaults.bool(forKey: Keys.startsAtLogin)
         )
+        preferences.keepsOpenCodeAwake = defaults.bool(forKey: Keys.keepsOpenCodeAwake)
         if schemaVersion == 0, legacyAutomaticEnabled != nil {
             preferences.save(to: defaults)
             defaults.removeObject(forKey: Keys.legacyAutomaticEnabled)
@@ -74,6 +76,7 @@ public struct WakePreferences: Equatable, Sendable {
             defaults.set(enabledSurfaces.contains(surface), forKey: Keys.surface(surface))
         }
         defaults.set(preventsDisplaySleep, forKey: Keys.preventsDisplaySleep)
+        defaults.set(keepsOpenCodeAwake, forKey: Keys.keepsOpenCodeAwake)
         defaults.set(batteryCutoffPercentage ?? 0, forKey: Keys.batteryCutoffPercentage)
         defaults.set(startsAtLogin, forKey: Keys.startsAtLogin)
     }
@@ -89,6 +92,7 @@ public struct WakePreferences: Equatable, Sendable {
         static let schemaVersion = "preferences.schema-version"
         static let legacyAutomaticEnabled = "automatic-detection-enabled"
         static let preventsDisplaySleep = "prevents-display-sleep"
+        static let keepsOpenCodeAwake = "keep-opencode-desktop-awake"
         static let batteryCutoffPercentage = "battery-cutoff-percentage"
         static let startsAtLogin = "starts-at-login"
 

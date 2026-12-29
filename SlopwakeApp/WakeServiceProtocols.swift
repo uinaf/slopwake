@@ -24,6 +24,7 @@ extension CaffeinateController: WakeHolding {}
 protocol AutomaticWakeMonitoring: AnyObject {
     var state: AutomaticWakeState { get }
     var enabledSurfaces: Set<AgentSurface> { get set }
+    var keepsOpenCodeAwake: Bool { get set }
     var stateChangeHandler: ((AutomaticWakeState) -> Void)? { get set }
 
     func start()
