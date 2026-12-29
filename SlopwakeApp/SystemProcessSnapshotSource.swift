@@ -120,8 +120,8 @@ struct SystemProcessSnapshotSource: ProcessSnapshotSourcing {
             decoding: nameBuffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) },
             as: UTF8.self
         )
-        // proc_name truncates at 31 bytes. Longer Grok versions lose the architecture suffix.
-        if nameLength == 31 && executableName.hasPrefix("agent-host-") {
+        // proc_name truncates at 31 bytes. Only recover the basename for potentially truncated names.
+        if nameLength == 31 {
             var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
             if proc_pidpath(processIdentifier, &path, UInt32(path.count)) > 0,
                let basename = path.prefix(while: { $0 != 0 }).split(separator: UInt8(ascii: "/")).last {
