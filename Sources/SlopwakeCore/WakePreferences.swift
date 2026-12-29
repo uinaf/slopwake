@@ -1,13 +1,38 @@
 import Foundation
 
+public enum DetectionMode: String, CaseIterable, Sendable {
+    case off = "off"
+    case active = "while active"
+    case running = "while running"
+}
+
+public struct DetectionModes: Equatable, Sendable {
+    private var selections: [AgentSurface: DetectionMode] = [:]
+
+    public init() {}
+
+    public subscript(surface: AgentSurface) -> DetectionMode {
+        get { selections[surface] ?? .active }
+        set { selections[surface] = newValue == .active ? nil : newValue }
+    }
+
+    public var enabledSurfaces: Set<AgentSurface> {
+        Set(AgentSurface.allCases.filter { self[$0] != .off })
+    }
+
+    public var runningSurfaces: Set<AgentSurface> {
+        Set(AgentSurface.allCases.filter { self[$0] == .running })
+    }
+}
+
 public struct WakePreferences: Equatable, Sendable {
     public static let currentSchemaVersion = 1
     public static let defaultBatteryCutoffPercentage = 15
     public static let supportedBatteryCutoffs: [Int?] = [nil, 5, 10, 15, 20, 25, 30]
 
-    public var enabledSurfaces: Set<AgentSurface>
+    public var detectionModes = DetectionModes()
+    public var enabledSurfaces: Set<AgentSurface> { detectionModes.enabledSurfaces }
     public var preventsDisplaySleep: Bool
-    public var keepsOpenCodeAwake = false
     public var batteryCutoffPercentage: Int?
     public var startsAtLogin: Bool
 
@@ -17,7 +42,9 @@ public struct WakePreferences: Equatable, Sendable {
         batteryCutoffPercentage: Int? = Self.defaultBatteryCutoffPercentage,
         startsAtLogin: Bool = false
     ) {
-        self.enabledSurfaces = enabledSurfaces
+        for surface in AgentSurface.allCases where !enabledSurfaces.contains(surface) {
+            detectionModes[surface] = .off
+        }
         self.preventsDisplaySleep = preventsDisplaySleep
         self.batteryCutoffPercentage = Self.normalizedBatteryCutoffPercentage(
             batteryCutoffPercentage
@@ -59,7 +86,11 @@ public struct WakePreferences: Equatable, Sendable {
             batteryCutoffPercentage: cutoff,
             startsAtLogin: defaults.bool(forKey: Keys.startsAtLogin)
         )
-        preferences.keepsOpenCodeAwake = defaults.bool(forKey: Keys.keepsOpenCodeAwake)
+        let running = defaults.stringArray(forKey: Keys.runningSurfaces) ??
+            (defaults.bool(forKey: Keys.keepsOpenCodeAwake) ? [AgentSurface.opencodeDesktop.rawValue] : [])
+        for surface in enabledSurfaces where running.contains(surface.rawValue) {
+            preferences.detectionModes[surface] = .running
+        }
         if schemaVersion == 0, legacyAutomaticEnabled != nil {
             preferences.save(to: defaults)
             defaults.removeObject(forKey: Keys.legacyAutomaticEnabled)
@@ -76,7 +107,8 @@ public struct WakePreferences: Equatable, Sendable {
             defaults.set(enabledSurfaces.contains(surface), forKey: Keys.surface(surface))
         }
         defaults.set(preventsDisplaySleep, forKey: Keys.preventsDisplaySleep)
-        defaults.set(keepsOpenCodeAwake, forKey: Keys.keepsOpenCodeAwake)
+        defaults.set(detectionModes.runningSurfaces.map(\.rawValue).sorted(), forKey: Keys.runningSurfaces)
+        defaults.removeObject(forKey: Keys.keepsOpenCodeAwake)
         defaults.set(batteryCutoffPercentage ?? 0, forKey: Keys.batteryCutoffPercentage)
         defaults.set(startsAtLogin, forKey: Keys.startsAtLogin)
     }
@@ -93,6 +125,7 @@ public struct WakePreferences: Equatable, Sendable {
         static let legacyAutomaticEnabled = "automatic-detection-enabled"
         static let preventsDisplaySleep = "prevents-display-sleep"
         static let keepsOpenCodeAwake = "keep-opencode-desktop-awake"
+        static let runningSurfaces = "detector.while-running"
         static let batteryCutoffPercentage = "battery-cutoff-percentage"
         static let startsAtLogin = "starts-at-login"
 

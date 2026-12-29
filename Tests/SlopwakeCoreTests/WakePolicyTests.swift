@@ -90,7 +90,7 @@ final class WakePolicyTests: XCTestCase {
         policy.startManualHold(.oneHour, at: time(10))
 
         let manual = policy.evaluate(
-            automatic: automatic(.cursorCLI),
+            automatic: automatic(.grokBuildCLI),
             battery: .externalPower,
             batteryCutoffPercentage: 15,
             at: time(20)
@@ -104,7 +104,7 @@ final class WakePolicyTests: XCTestCase {
         policy.endManualHold()
         XCTAssertEqual(
             policy.evaluate(
-                automatic: automatic(.cursorCLI),
+                automatic: automatic(.grokBuildCLI),
                 battery: .externalPower,
                 batteryCutoffPercentage: 15,
                 at: time(21)
@@ -115,7 +115,7 @@ final class WakePolicyTests: XCTestCase {
         policy.resumeAutomatic()
         XCTAssertTrue(
             policy.evaluate(
-                automatic: automatic(.cursorCLI),
+                automatic: automatic(.grokBuildCLI),
                 battery: .externalPower,
                 batteryCutoffPercentage: 15,
                 at: time(22)

@@ -9,7 +9,7 @@ final class WakePreferencesTests: XCTestCase {
 
             XCTAssertEqual(preferences.enabledSurfaces, Set(AgentSurface.allCases))
             XCTAssertFalse(preferences.preventsDisplaySleep)
-            XCTAssertFalse(preferences.keepsOpenCodeAwake)
+            XCTAssertTrue(preferences.detectionModes.runningSurfaces.isEmpty)
             XCTAssertEqual(preferences.batteryCutoffPercentage, 15)
             XCTAssertFalse(preferences.startsAtLogin)
         }
@@ -24,7 +24,7 @@ final class WakePreferencesTests: XCTestCase {
             XCTAssertNil(defaults.object(forKey: "automatic-detection-enabled"))
 
             var updated = migrated
-            updated.enabledSurfaces.insert(.codexCLI)
+            updated.detectionModes[.codexCLI] = .active
             updated.save(to: defaults)
             let reloaded = WakePreferences.load(from: defaults)
             XCTAssertEqual(reloaded.enabledSurfaces, Set([.codexCLI]))
@@ -44,20 +44,46 @@ final class WakePreferencesTests: XCTestCase {
         }
     }
 
+    func testLegacyOpenCodeHoldMigratesOnlyWhenDesktopWasEnabled() {
+        withDefaults { defaults in
+            defaults.set(true, forKey: "keep-opencode-desktop-awake")
+            var preferences = WakePreferences.load(from: defaults)
+            XCTAssertEqual(preferences.detectionModes.runningSurfaces, [.opencodeDesktop])
+            defaults.set(false, forKey: "detector.opencodeDesktop.enabled")
+            XCTAssertEqual(WakePreferences.load(from: defaults).detectionModes[.opencodeDesktop], .off)
+            preferences.detectionModes[.opencodeDesktop] = .active
+            preferences.save(to: defaults)
+            XCTAssertNil(defaults.object(forKey: "keep-opencode-desktop-awake"))
+            XCTAssertEqual(WakePreferences.load(from: defaults), preferences)
+        }
+    }
+
+    func testGrokBuildKeepsIndependentCursorSettings() {
+        withDefaults { defaults in
+            defaults.set(false, forKey: "detector.cursorDesktop.enabled")
+            defaults.set(true, forKey: "detector.cursorCLI.enabled")
+            let modes = WakePreferences.load(from: defaults).detectionModes
+            XCTAssertEqual(modes[.grokBuildDesktop], .off)
+            XCTAssertEqual(modes[.grokBuildCLI], .active)
+        }
+    }
+
     func testPreferencesRoundTripWithoutSessionState() {
         withDefaults { defaults in
             var preferences = WakePreferences(
-                enabledSurfaces: Set([.opencodeCLI, .claudeDesktop, .cursorCLI]),
+                enabledSurfaces: Set([.opencodeCLI, .claudeDesktop, .grokBuildCLI]),
                 preventsDisplaySleep: true,
                 batteryCutoffPercentage: nil,
                 startsAtLogin: true
             )
-            preferences.keepsOpenCodeAwake = true
+            preferences.detectionModes[.opencodeCLI] = .running
+            preferences.detectionModes[.claudeDesktop] = .running
             preferences.save(to: defaults)
 
             XCTAssertEqual(WakePreferences.load(from: defaults), preferences)
             let expectedKeys = Set([
                     "preferences.schema-version",
+                    "detector.while-running",
                     "detector.opencodeDesktop.enabled",
                     "detector.opencodeCLI.enabled",
                     "detector.codexDesktop.enabled",

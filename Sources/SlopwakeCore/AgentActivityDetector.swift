@@ -7,8 +7,9 @@ public enum AgentSurface: String, CaseIterable, Hashable, Sendable {
     case codexCLI
     case claudeDesktop
     case claudeCLI
-    case cursorDesktop
-    case cursorCLI
+    // Keep the pre-rebrand identifiers used in saved detector preferences.
+    case grokBuildDesktop = "cursorDesktop"
+    case grokBuildCLI = "cursorCLI"
 
     public var displayName: String {
         switch self {
@@ -18,14 +19,14 @@ public enum AgentSurface: String, CaseIterable, Hashable, Sendable {
         case .codexCLI: "Codex CLI"
         case .claudeDesktop: "Claude Desktop"
         case .claudeCLI: "Claude CLI"
-        case .cursorDesktop: "Cursor Desktop"
-        case .cursorCLI: "Cursor CLI"
+        case .grokBuildDesktop: "Grok Build Desktop"
+        case .grokBuildCLI: "Grok Build CLI"
         }
     }
 }
 
 public enum AgentActivityEvidence: String, Equatable, Sendable {
-    case appRunning = "app running"
+    case appRunning = "running"
     case activeProcess = "active process"
     case recentActivity = "recent activity"
 }
@@ -125,6 +126,7 @@ public struct AgentActivityDetector: Sendable {
 
     private let quietPeriodSeconds: UInt64
     private var sessions: [SessionKey: SessionState] = [:]
+    private var lastSeen: [SessionKey: MonotonicTime] = [:]
     private var remoteCodexDesktopRoots: Set<AgentProcessIdentity> = []
     private var activityTreeStates: [SessionKey: ActivityTreeState] = [:]
 
@@ -152,6 +154,11 @@ public struct AgentActivityDetector: Sendable {
             unavailableProcessIdentifiers: unavailableProcessIdentifiers
         )
         var currentSessionKeys: Set<SessionKey> = []
+        lastSeen = lastSeen.filter {
+            unavailableProcessIdentifiers.contains($0.key.identity.processIdentifier) &&
+                enabledSurfaces.contains($0.key.surface) &&
+                elapsedSeconds(from: $0.value, to: now) < quietPeriodSeconds
+        }
         var evidenceBySurface: [AgentSurface: AgentActivityEvidence] = [:]
 
         for (surface, roots) in desktopRoots {
@@ -160,6 +167,9 @@ public struct AgentActivityDetector: Sendable {
             }
             for root in roots {
                 let sessionKey = SessionKey(surface: surface, identity: root.identity)
+                if root.bundleIdentifier == nil {
+                    lastSeen[sessionKey] = now
+                }
                 currentSessionKeys.insert(sessionKey)
                 let hasLocalAgent = surface == .claudeDesktop && normalizedProcesses.contains { process in
                     Self.claudeLocalAgentNames.contains(process.executableName.lowercased()) &&
@@ -202,6 +212,7 @@ public struct AgentActivityDetector: Sendable {
             }
 
             let sessionKey = SessionKey(surface: surface, identity: process.identity)
+            lastSeen[sessionKey] = now
             currentSessionKeys.insert(sessionKey)
             let activitySample = aggregateActivity(
                 for: sessionKey,
@@ -365,7 +376,7 @@ public struct AgentActivityDetector: Sendable {
     ) -> [AgentProcessSample] {
         let workerNames: Set<String>
         switch surface {
-        case .claudeDesktop, .cursorDesktop:
+        case .claudeDesktop, .grokBuildDesktop:
             return [root]
         case .opencodeDesktop:
             workerNames = Self.opencodeDesktopWorkerNames
@@ -457,12 +468,17 @@ public struct AgentActivityDetector: Sendable {
     }
 
     private func cliSurface(for executableName: String) -> AgentSurface? {
-        switch executableName.lowercased() {
-        case "opencode", "opencode-cli": .opencodeCLI
-        case "codex": .codexCLI
-        case "claude": .claudeCLI
-        case "cursor", "cursor-agent", "grok-build": .cursorCLI
-        default: nil
+        let name = executableName.lowercased()
+        switch name {
+        case "opencode", "opencode-cli": return .opencodeCLI
+        case "codex": return .codexCLI
+        case "claude": return .claudeCLI
+        case "grok-build", "grok-macos-aarch64", "grok-macos-x86_64": return .grokBuildCLI
+        default:
+            guard name.hasPrefix("agent-host-"),
+                  name.wholeMatch(of: #/agent-host-[0-9]+\.[0-9]+\.[0-9]+-macos-(aarch64|x86_64)/#) != nil
+            else { return nil }
+            return .grokBuildCLI
         }
     }
 
@@ -477,7 +493,7 @@ public struct AgentActivityDetector: Sendable {
         case .opencodeCLI: desktopSurface = .opencodeDesktop
         case .codexCLI: desktopSurface = .codexDesktop
         case .claudeCLI: desktopSurface = .claudeDesktop
-        case .cursorCLI: desktopSurface = .cursorDesktop
+        case .grokBuildCLI: desktopSurface = .grokBuildDesktop
         default: return false
         }
         return desktopRoots[desktopSurface, default: []].contains { root in
@@ -519,14 +535,22 @@ public struct AgentActivityDetector: Sendable {
         return .recentActivity
     }
 
-    public static func usingOpenCodePresence(
-        insteadOfActivityIn activity: AutomaticWakeState,
-        runningBundles: some Sequence<String>
+    public func resolve(
+        activity: AutomaticWakeState,
+        modes: DetectionModes,
+        runningBundles: some Sequence<String>,
+        at now: MonotonicTime
     ) -> AutomaticWakeState {
-        var sources = activity.sources.filter { $0.surface != .opencodeDesktop }
-        if runningBundles.contains(where: { desktopSurface(for: $0) == .opencodeDesktop }) {
-            sources.append(AutomaticWakeSource(surface: .opencodeDesktop, evidence: .appRunning))
+        var sources = activity.sources.filter { modes[$0.surface] == .active }
+        // Workspace remains authoritative for local apps even if process sampling fails.
+        var running = Set(runningBundles.compactMap(Self.desktopSurface))
+        for (key, seen) in lastSeen where elapsedSeconds(from: seen, to: now) < quietPeriodSeconds {
+            running.insert(key.surface)
         }
+        for surface in running.intersection(modes.runningSurfaces) {
+            sources.append(AutomaticWakeSource(surface: surface, evidence: .appRunning))
+        }
+        sources.sort { $0.surface.rawValue < $1.surface.rawValue }
         return AutomaticWakeState(shouldHold: !sources.isEmpty, sources: sources)
     }
 
@@ -547,7 +571,7 @@ public struct AgentActivityDetector: Sendable {
         "ai.opencode.desktop.dev": .opencodeDesktop,
         "com.openai.codex": .codexDesktop,
         "com.anthropic.claudefordesktop": .claudeDesktop,
-        "com.todesktop.230313mzl4w4u92": .cursorDesktop,
+        "com.todesktop.230313mzl4w4u92": .grokBuildDesktop,
     ]
 
     private static let claudeLocalAgentNames: Set<String> = [

@@ -15,17 +15,8 @@ final class WakePreferencesStore {
         value = WakePreferences.load(from: defaults)
     }
 
-    func setSurface(_ surface: AgentSurface, enabled: Bool) {
-        if enabled {
-            value.enabledSurfaces.insert(surface)
-        } else {
-            value.enabledSurfaces.remove(surface)
-        }
-        persist()
-    }
-
-    func setKeepsOpenCodeAwake(_ enabled: Bool) {
-        value.keepsOpenCodeAwake = enabled
+    func setDetectionMode(_ mode: DetectionMode, for surface: AgentSurface) {
+        value.detectionModes[surface] = mode
         persist()
     }
 

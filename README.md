@@ -29,21 +29,24 @@ The installer checks the digest, signature, and Gatekeeper, then installs to
 
 - Manual hold for a chosen time.
 - Pause automatic holds for a while or until resumed.
-- Detection for OpenCode, Codex, Claude, and Cursor, desktop and CLI, each
-  toggled separately.
+- Independent desktop and command-line settings for OpenCode, Codex, Claude, and Grok Build.
 - Display sleep stays allowed by default.
 - Battery cutoff, or off.
 - Start at Login: opt-in.
 
-To keep the Mac and display awake even when OpenCode Desktop is idle, enable
-**Detectors → OpenCode → Desktop** and **Keep Mac and display awake while open**.
-This runs `caffeinate -dims` until you quit the last OpenCode desktop app.
-Closing its windows can leave it running. Automatic pause and battery cutoff
-still apply. Other holds keep their usual display setting.
+Under **Detectors**, choose **Desktop** or **Command line** for each agent:
 
-The command-line detector includes background services and the tools they
-run. It starts a hold when it sees CPU activity and releases it after 30
-quiet minutes or when the process exits.
+- **Off** ignores that detector.
+- **While active** (default) holds during detected activity and for up to 30
+  quiet minutes, or until the process exits. CLI activity includes tools the agent runs.
+- **While running** keeps the Mac and display awake (`caffeinate -dims`) until
+  the last matching app or process quits. Closing windows can leave an app running.
+  **Background CLI services can keep both awake indefinitely.**
+
+Automatic pause and battery cutoff still apply. Other holds keep their usual display setting.
+
+Grok Build inherits your Cursor settings. The CLI detector supports unified and
+standalone Grok binaries. The legacy Cursor CLI is no longer supported.
 
 ## Privacy
 
