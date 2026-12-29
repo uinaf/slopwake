@@ -25,6 +25,18 @@ The installer checks the digest, signature, and Gatekeeper, then installs to
 `~/Applications` without administrator access. Or download the ZIP from
 [GitHub Releases].
 
+## Updates
+
+Turn on **updates → automatic updates** to check GitHub at launch and daily
+while Slopwake runs. **Check for updates…** does a one-time check. Both download
+a newer stable release and install it when you quit. Open Slopwake again to
+use the new version. You can cancel a pending update in the same menu.
+
+Slopwake verifies the ZIP checksum, developer signature and Gatekeeper approval.
+It needs permission to replace the app. If installation fails, automatic
+downloads turn off until you enable them again. If you manage updates with
+Homebrew, leave automatic updates off and run `brew upgrade --cask uinaf/tap/slopwake`.
+
 ## Use
 
 - Manual hold for a chosen time.
@@ -50,12 +62,13 @@ standalone Grok binaries. The legacy Cursor CLI is no longer supported.
 
 ## Privacy
 
-- Only preferences persist. Timers, detected processes, and activity reset on
+- Preferences and update failure status persist. Timers, detected processes, and activity reset on
   quit.
 - Detection reads process identity, parents, terminal presence, and CPU
   counters. It never reads prompts, transcripts, files, windows, or network
   traffic.
-- No accounts, analytics, telemetry, or network calls at runtime.
+- No accounts, analytics or telemetry. Update checks are off by default.
+  If requested, Slopwake contacts GitHub for releases. Detection stays local.
 - Detection is best-effort. `slopwake` does not bypass closed-lid sleep without
   an external display, or corporate policy.
 

@@ -34,8 +34,8 @@ struct SlopwakeApp: App {
 
     @ViewBuilder
     private var menuContent: some View {
-        if let model {
-            WakeMenu(model: model)
+        if let model, let services = WakeServices.shared {
+            WakeMenu(model: model, updater: services.updater)
         }
     }
 
@@ -65,6 +65,7 @@ struct DetectorMenuGroup: Hashable {
 
 private struct WakeMenu: View {
     let model: WakeMenuModel
+    let updater: AppUpdater
 
     var body: some View {
         Label {
@@ -99,8 +100,21 @@ private struct WakeMenu: View {
         Divider()
 
         Button("about slopwake", action: SlopwakeAboutPanel.present)
+        Menu(updater.ready ? "update ready" : "updates") {
+            if updater.previousInstallFailed { Text("last install failed · check app permissions") }
+            if let status = updater.status { Text(status) }
+            if updater.ready || updater.checking {
+                Button("cancel update", action: updater.cancel)
+            } else {
+                Button("check for updates…", action: updater.check)
+            }
+            Toggle("automatic updates", isOn: Binding(
+                get: { updater.automatic }, set: updater.setAutomatic
+            ))
+            Text("download from GitHub and install on quit")
+        }
 
-        Button("quit slopwake", action: model.quit)
+        Button(updater.ready ? "quit and install update" : "quit slopwake", action: model.quit)
             .keyboardShortcut("q")
     }
 
