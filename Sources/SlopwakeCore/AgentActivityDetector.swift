@@ -25,7 +25,7 @@ public enum AgentSurface: String, CaseIterable, Hashable, Sendable {
 }
 
 public enum AgentActivityEvidence: String, Equatable, Sendable {
-    case appRunning = "app running"
+    case appRunning = "running"
     case activeProcess = "active process"
     case recentActivity = "recent activity"
 }
@@ -125,6 +125,7 @@ public struct AgentActivityDetector: Sendable {
 
     private let quietPeriodSeconds: UInt64
     private var sessions: [SessionKey: SessionState] = [:]
+    private var lastSeen: [SessionKey: MonotonicTime] = [:]
     private var remoteCodexDesktopRoots: Set<AgentProcessIdentity> = []
     private var activityTreeStates: [SessionKey: ActivityTreeState] = [:]
 
@@ -152,6 +153,11 @@ public struct AgentActivityDetector: Sendable {
             unavailableProcessIdentifiers: unavailableProcessIdentifiers
         )
         var currentSessionKeys: Set<SessionKey> = []
+        lastSeen = lastSeen.filter {
+            unavailableProcessIdentifiers.contains($0.key.identity.processIdentifier) &&
+                enabledSurfaces.contains($0.key.surface) &&
+                elapsedSeconds(from: $0.value, to: now) < quietPeriodSeconds
+        }
         var evidenceBySurface: [AgentSurface: AgentActivityEvidence] = [:]
 
         for (surface, roots) in desktopRoots {
@@ -160,6 +166,9 @@ public struct AgentActivityDetector: Sendable {
             }
             for root in roots {
                 let sessionKey = SessionKey(surface: surface, identity: root.identity)
+                if root.bundleIdentifier == nil {
+                    lastSeen[sessionKey] = now
+                }
                 currentSessionKeys.insert(sessionKey)
                 let hasLocalAgent = surface == .claudeDesktop && normalizedProcesses.contains { process in
                     Self.claudeLocalAgentNames.contains(process.executableName.lowercased()) &&
@@ -202,6 +211,7 @@ public struct AgentActivityDetector: Sendable {
             }
 
             let sessionKey = SessionKey(surface: surface, identity: process.identity)
+            lastSeen[sessionKey] = now
             currentSessionKeys.insert(sessionKey)
             let activitySample = aggregateActivity(
                 for: sessionKey,
@@ -519,14 +529,22 @@ public struct AgentActivityDetector: Sendable {
         return .recentActivity
     }
 
-    public static func usingOpenCodePresence(
-        insteadOfActivityIn activity: AutomaticWakeState,
-        runningBundles: some Sequence<String>
+    public func resolve(
+        activity: AutomaticWakeState,
+        modes: DetectionModes,
+        runningBundles: some Sequence<String>,
+        at now: MonotonicTime
     ) -> AutomaticWakeState {
-        var sources = activity.sources.filter { $0.surface != .opencodeDesktop }
-        if runningBundles.contains(where: { desktopSurface(for: $0) == .opencodeDesktop }) {
-            sources.append(AutomaticWakeSource(surface: .opencodeDesktop, evidence: .appRunning))
+        var sources = activity.sources.filter { modes[$0.surface] == .active }
+        // Workspace remains authoritative for local apps even if process sampling fails.
+        var running = Set(runningBundles.compactMap(Self.desktopSurface))
+        for (key, seen) in lastSeen where elapsedSeconds(from: seen, to: now) < quietPeriodSeconds {
+            running.insert(key.surface)
         }
+        for surface in running.intersection(modes.runningSurfaces) {
+            sources.append(AutomaticWakeSource(surface: surface, evidence: .appRunning))
+        }
+        sources.sort { $0.surface.rawValue < $1.surface.rawValue }
         return AutomaticWakeState(shouldHold: !sources.isEmpty, sources: sources)
     }
 

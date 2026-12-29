@@ -149,30 +149,34 @@ private struct WakeMenu: View {
         cli: AgentSurface
     ) -> some View {
         Section(title) {
-            detectorToggle("desktop", systemImage: "macwindow", surface: desktop)
-            if desktop == .opencodeDesktop {
-                Toggle("keep Mac and display awake while open", isOn: Binding(
-                    get: { model.preferences.keepsOpenCodeAwake },
-                    set: { model.setKeepsOpenCodeAwake($0) }
-                ))
-                .disabled(!model.preferences.enabledSurfaces.contains(desktop))
-            }
-            detectorToggle("command line", systemImage: "terminal", surface: cli)
+            detectorMenu("desktop", surface: desktop, isCLI: false)
+            detectorMenu("command line", surface: cli, isCLI: true)
         }
     }
 
-    private func detectorToggle(
+    private func detectorMenu(
         _ title: String,
-        systemImage: String,
-        surface: AgentSurface
+        surface: AgentSurface,
+        isCLI: Bool
     ) -> some View {
-        Toggle(
-            isOn: Binding(
-                get: { model.preferences.enabledSurfaces.contains(surface) },
-                set: { model.setSurface(surface, enabled: $0) }
-            )
-        ) {
-            Label(title, systemImage: systemImage)
+        let mode = model.preferences.detectionModes[surface]
+        return Menu {
+            Picker(title, selection: Binding(
+                get: { model.preferences.detectionModes[surface] },
+                set: { model.setDetectionMode($0, for: surface) }
+            )) {
+                ForEach(DetectionMode.allCases, id: \.self) { choice in
+                    Text(choice.rawValue).tag(choice)
+                }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Text("while running keeps the Mac and display awake")
+            if isCLI {
+                Text("background services can keep both awake indefinitely")
+            }
+        } label: {
+            Label("\(title) · \(mode.rawValue)", systemImage: isCLI ? "terminal" : "macwindow")
         }
     }
 

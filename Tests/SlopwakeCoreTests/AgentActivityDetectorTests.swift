@@ -2,6 +2,27 @@ import SlopwakeCore
 import XCTest
 
 final class AgentActivityDetectorTests: XCTestCase {
+    func testRunningCLIIgnoresDesktopSidecarAndStopsWhenLastIndependentProcessExits() {
+        var detector = AgentActivityDetector()
+        var modes = DetectionModes()
+        modes[.opencodeDesktop] = .off
+        modes[.opencodeCLI] = .running
+        let desktop = [
+            sample(pid: 1, name: "OpenCode", bundle: "ai.opencode.desktop", terminal: false, cpu: 0),
+            sample(pid: 2, parent: 1, name: "opencode-cli", terminal: false, cpu: 0)
+        ]
+        let daemon = sample(pid: 3, name: "opencode", terminal: false, cpu: 0)
+        let terminal = sample(pid: 4, name: "opencode", terminal: true, cpu: 0)
+        for (second, extra) in [[daemon, terminal], [daemon], []].enumerated() {
+            let now = time(UInt64(second))
+            let activity = detector.update(processes: desktop + extra, at: now, enabledSurfaces: modes.enabledSurfaces)
+            let result = detector.resolve(
+                activity: activity, modes: modes, runningBundles: ["ai.opencode.desktop"], at: now
+            )
+            XCTAssertEqual(result.shouldHold, !extra.isEmpty)
+        }
+    }
+
     func testHeadlessCLIRequiresObservedCounterActivityAndExpiresAfterQuietPeriod() {
         var detector = AgentActivityDetector()
         let baseline = sample(pid: 10, name: "codex", terminal: false, cpu: 100)
@@ -71,14 +92,17 @@ final class AgentActivityDetectorTests: XCTestCase {
         let activity = AutomaticWakeState(shouldHold: true, sources: [
             cli, AutomaticWakeSource(surface: .opencodeDesktop, evidence: .recentActivity)
         ])
-        let running = AgentActivityDetector.usingOpenCodePresence(
-            insteadOfActivityIn: activity, runningBundles: ["ai.opencode.desktop"]
+        let detector = AgentActivityDetector()
+        var modes = DetectionModes()
+        modes[.opencodeDesktop] = .running
+        let running = detector.resolve(
+            activity: activity, modes: modes, runningBundles: ["ai.opencode.desktop"], at: time(0)
         )
         XCTAssertEqual(running.sources, [
             cli, AutomaticWakeSource(surface: .opencodeDesktop, evidence: .appRunning)
         ])
-        let closed = AgentActivityDetector.usingOpenCodePresence(
-            insteadOfActivityIn: activity, runningBundles: []
+        let closed = detector.resolve(
+            activity: activity, modes: modes, runningBundles: [], at: time(5)
         )
         XCTAssertEqual(closed, AutomaticWakeState(shouldHold: true, sources: [cli]))
     }

@@ -8,8 +8,8 @@ import XCTest
 final class WakeMenuModelTests: XCTestCase {
     func testOpenCodeDisplayOverrideFollowsAutomaticHoldOnly() {
         withModel { model, controller, automatic, battery, _ in
-            model.setKeepsOpenCodeAwake(true)
-            XCTAssertTrue(automatic.keepsOpenCodeAwake)
+            model.setDetectionMode(.running, for: .opencodeDesktop)
+            XCTAssertEqual(automatic.detectionModes[.opencodeDesktop], .running)
             automatic.publish(AutomaticWakeState(shouldHold: true, sources: [
                 AutomaticWakeSource(surface: .opencodeDesktop, evidence: .appRunning)
             ]))
@@ -112,7 +112,7 @@ final class WakeMenuModelTests: XCTestCase {
         withModel(automaticState: automatic) { model, controller, _, _, _ in
             XCTAssertTrue(model.isHolding)
 
-            model.setSurface(.codexCLI, enabled: false)
+            model.setDetectionMode(.off, for: .codexCLI)
 
             XCTAssertFalse(model.isHolding)
             XCTAssertGreaterThan(controller.stopCount, 0)
@@ -126,10 +126,10 @@ final class WakeMenuModelTests: XCTestCase {
             sources: [AutomaticWakeSource(surface: .codexCLI, evidence: .activeProcess)]
         )
         withModel(automaticState: automatic) { model, _, _, _, _ in
-            model.setSurface(.codexCLI, enabled: false)
+            model.setDetectionMode(.off, for: .codexCLI)
             XCTAssertFalse(model.isHolding)
 
-            model.setSurface(.codexCLI, enabled: true)
+            model.setDetectionMode(.active, for: .codexCLI)
             XCTAssertTrue(model.isHolding)
         }
     }
@@ -530,9 +530,10 @@ private final class FakeWakeController: WakeHolding {
 
 @MainActor
 private final class FakeAutomaticMonitor: AutomaticWakeMonitoring {
-    var keepsOpenCodeAwake = false
+    var detectionModes = DetectionModes() {
+        didSet { stateChangeHandler?(state.restricted(to: detectionModes.enabledSurfaces)) }
+    }
     var state: AutomaticWakeState
-    var enabledSurfaces = Set(AgentSurface.allCases)
     var stateChangeHandler: ((AutomaticWakeState) -> Void)?
 
     init(state: AutomaticWakeState) {

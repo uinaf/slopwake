@@ -91,8 +91,7 @@ final class WakeMenuModel {
         self.loginItemController = loginItemController
         self.currentTime = currentTime
         isHolding = controller.isHolding
-        automaticMonitor.enabledSurfaces = preferenceStore.value.enabledSurfaces
-        automaticMonitor.keepsOpenCodeAwake = preferenceStore.value.keepsOpenCodeAwake
+        automaticMonitor.detectionModes = preferenceStore.value.detectionModes
         automaticState = automaticMonitor.state
         latestAutomaticState = automaticMonitor.state
         loginItemState = loginItemController.state
@@ -180,17 +179,9 @@ final class WakeMenuModel {
         reconcileWakeHold()
     }
 
-    func setSurface(_ surface: AgentSurface, enabled: Bool) {
-        preferenceStore.setSurface(surface, enabled: enabled)
-        let enabledSurfaces = preferenceStore.value.enabledSurfaces
-        automaticMonitor.enabledSurfaces = enabledSurfaces
-        latestAutomaticState = automaticMonitor.state.restricted(to: enabledSurfaces)
-        reconcileWakeHold()
-    }
-
-    func setKeepsOpenCodeAwake(_ enabled: Bool) {
-        preferenceStore.setKeepsOpenCodeAwake(enabled)
-        automaticMonitor.keepsOpenCodeAwake = enabled
+    func setDetectionMode(_ mode: DetectionMode, for surface: AgentSurface) {
+        preferenceStore.setDetectionMode(mode, for: surface)
+        automaticMonitor.detectionModes = preferences.detectionModes
     }
 
     func setPreventsDisplaySleep(_ enabled: Bool) {
