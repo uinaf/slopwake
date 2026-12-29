@@ -173,8 +173,7 @@ calls.each do |name, target|
 end
 abort "deny permissions by default" unless workflow["permissions"] == {}
 release_keys = {
-  "sign"=>%w[APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64 APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD APPLE_NOTARY_API_KEY_P8_BASE64],
-  "cask"=>%w[UINAF_CI_APP_PRIVATE_KEY]
+  "sign"=>%w[APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64 APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD APPLE_NOTARY_API_KEY_P8_BASE64]
 }
 jobs.each do |name, job|
   expected_keys = release_keys.fetch(name, []).to_h { |key| [key, "${{ secrets.#{key} }}"] }
@@ -183,10 +182,10 @@ jobs.each do |name, job|
   abort "keep credentials out of #{name}" if job.key?("environment") || other.to_s.match?(/\bsecrets\s*[.\[]/i)
   abort "#{name} must propagate failures" if job["continue-on-error"]
   writes = job.fetch("permissions").select { |_, access| access == "write" }.keys.sort
-  expected = {"publish"=>["contents"], "attest"=>%w[attestations id-token]}
+  expected = {"publish"=>["contents"], "attest"=>%w[attestations id-token], "cask"=>["id-token"]}
   abort "unexpected write access in #{name}" unless writes == expected.fetch(name, [])
 end
-abort "cask must only read the inspected release and signed artifact" unless jobs.dig("cask", "permissions") == {"actions"=>"read", "contents"=>"read", "attestations"=>"read"}
+abort "cask needs OIDC and read access to the inspected release and signed artifact" unless jobs.dig("cask", "permissions") == {"id-token"=>"write", "actions"=>"read", "contents"=>"read", "attestations"=>"read"}
 
 chain = {
   "plan"=>%w[verify], "build"=>%w[verify plan], "sign"=>%w[plan build],
