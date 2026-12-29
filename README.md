@@ -33,7 +33,8 @@ a newer stable release and install it when you quit. Open Slopwake again to
 use the new version. You can cancel a pending update in the same menu.
 
 Slopwake verifies the ZIP checksum, developer signature and Gatekeeper approval.
-It needs permission to replace the app. If you prefer to manage updates with
+It needs permission to replace the app. If installation fails, automatic
+downloads turn off until you enable them again. If you manage updates with
 Homebrew, leave automatic updates off and run `brew upgrade --cask uinaf/tap/slopwake`.
 
 ## Use

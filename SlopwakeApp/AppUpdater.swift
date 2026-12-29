@@ -14,28 +14,29 @@ extension StagedUpdate: PendingUpdate {}
 @Observable
 final class AppUpdater {
     private let defaults: UserDefaults
-    private let fetch: @Sendable () async throws -> (any PendingUpdate)?
+    private let fetch: @Sendable (String?) async throws -> (any PendingUpdate)?
     private var staged: (any PendingUpdate)?
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var request: Task<Void, Never>?
-    private(set) var automatic: Bool
+    private var preference: UpdatePreference {
+        didSet { preference.save(to: defaults) }
+    }
+    var automatic: Bool { preference == .automatic }
     private(set) var checking = false
     private(set) var status: String?
-    private(set) var previousInstallFailed: Bool
+    var previousInstallFailed: Bool { preference == .installFailed }
     var ready: Bool { staged != nil }
 
     init(defaults: UserDefaults = .standard,
-         fetch: @escaping @Sendable () async throws -> (any PendingUpdate)? = AppUpdater.download) {
+         fetch: @escaping @Sendable (String?) async throws -> (any PendingUpdate)? = AppUpdater.download) {
         self.defaults = defaults
         self.fetch = fetch
-        automatic = defaults.bool(forKey: "automaticUpdates")
-        previousInstallFailed = defaults.bool(forKey: "updateInstallFailed")
+        preference = .load(from: defaults)
         if automatic { schedule() }
     }
 
     func setAutomatic(_ enabled: Bool) {
-        automatic = enabled
-        defaults.set(enabled, forKey: "automaticUpdates")
+        preference = enabled ? .automatic : .off
         if enabled {
             schedule()
         } else {
@@ -62,14 +63,14 @@ final class AppUpdater {
     }
 
     func check() {
-        guard !checking, !ready else { return }
+        guard !checking else { return }
         checking = true
-        status = "checking for updates…"
-        request = Task { [weak self, fetch] in
+        if !ready { status = "checking for updates…" }
+        request = Task { [weak self, fetch, pending = staged?.version] in
             let result: Result<(any PendingUpdate)?, Error>
             do {
                 try Task.checkCancellation()
-                result = .success(try await fetch())
+                result = .success(try await fetch(pending))
             } catch {
                 result = .failure(error)
             }
@@ -77,27 +78,25 @@ final class AppUpdater {
             checking = false
             switch result {
             case .success(let update):
-                staged = update
-                if update == nil {
-                    previousInstallFailed = false
-                    defaults.removeObject(forKey: "updateInstallFailed")
-                }
-                status = update.map { "v\($0.version) will install on quit" } ?? "up to date"
+                if let update { staged = update }
+                if previousInstallFailed { preference = .off }
+                status = staged.map { "v\($0.version) will install on quit" } ?? "up to date"
             case .failure(let error):
                 Self.log(error)
-                status = "update failed · try again"
+                if !ready { status = "update failed · try again" }
             }
         }
     }
 
     func installOnQuit() {
+        timer?.cancel()
+        request?.cancel()
         guard let staged else { return }
         defer { self.staged = nil }
         do {
             try staged.install()
-            defaults.removeObject(forKey: "updateInstallFailed")
         } catch {
-            defaults.set(true, forKey: "updateInstallFailed")
+            preference = .installFailed
             Self.log(error)
         }
     }
@@ -107,7 +106,7 @@ final class AppUpdater {
     }
 
     @concurrent
-    nonisolated static func download() async throws -> (any PendingUpdate)? {
+    nonisolated static func download(pending: String?) async throws -> (any PendingUpdate)? {
         guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else {
             throw AppUpdate.Failure.invalidBundle
         }
@@ -116,7 +115,7 @@ final class AppUpdater {
         let latest = URL(string: "https://api.github.com/repos/uinaf/slopwake/releases/latest")!
         let (metadata, response) = try await session.data(from: latest)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw AppUpdate.Failure.invalidRelease }
-        guard let update = try AppUpdate.available(in: metadata, installed: version) else { return nil }
+        guard let update = try AppUpdate.available(in: metadata, installed: pending ?? version) else { return nil }
         try Task.checkCancellation()
         let (file, download) = try await session.download(from: update.url)
         defer { try? FileManager.default.removeItem(at: file) }

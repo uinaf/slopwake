@@ -1,5 +1,19 @@
 import Foundation
 
+public enum UpdatePreference: String, Sendable {
+    case off, automatic, installFailed
+
+    private static let key = "update-preference"
+
+    public static func load(from defaults: UserDefaults) -> Self {
+        Self(rawValue: defaults.string(forKey: key) ?? "") ?? .off
+    }
+
+    public func save(to defaults: UserDefaults) {
+        defaults.set(rawValue, forKey: Self.key)
+    }
+}
+
 public enum DetectionMode: String, CaseIterable, Sendable {
     case off = "off"
     case active = "while active"
