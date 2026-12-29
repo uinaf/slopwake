@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         WakeServices.shared?.automaticMonitor.stop()
         WakeServices.shared?.batteryMonitor.stop()
         WakeServices.shared?.controller.stop()
+        WakeServices.shared?.updater.installOnQuit()
     }
 }
 
@@ -24,6 +25,7 @@ final class WakeServices {
     let batteryMonitor = BatteryMonitor()
     let preferences = WakePreferencesStore()
     let loginItemController = LoginItemController()
+    let updater = AppUpdater()
 
     private init() {}
 }
