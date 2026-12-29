@@ -80,6 +80,15 @@ final class AppUpdaterTests: XCTestCase {
         let relaunched = AppUpdater(defaults: defaults) { _ in nil }
         XCTAssertFalse(relaunched.automatic)
         XCTAssertTrue(relaunched.previousInstallFailed)
+        let retry = AppUpdater(defaults: defaults) { _ in Update() }
+        retry.check()
+        try await waitUntil { retry.ready }
+        XCTAssertTrue(retry.previousInstallFailed)
+        XCTAssertEqual(UpdatePreference.load(from: defaults), .installFailed)
+        retry.installOnQuit()
+        XCTAssertEqual(UpdatePreference.load(from: defaults), .off)
+
+        UpdatePreference.installFailed.save(to: defaults)
         relaunched.check()
         try await waitUntil { !relaunched.checking }
         XCTAssertEqual(UpdatePreference.load(from: defaults), .off)

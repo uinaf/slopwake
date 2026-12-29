@@ -79,7 +79,7 @@ final class AppUpdater {
             switch result {
             case .success(let update):
                 if let update { staged = update }
-                if previousInstallFailed { preference = .off }
+                if previousInstallFailed && !ready { preference = .off }
                 status = staged.map { "v\($0.version) will install on quit" } ?? "up to date"
             case .failure(let error):
                 Self.log(error)
@@ -95,6 +95,7 @@ final class AppUpdater {
         defer { self.staged = nil }
         do {
             try staged.install()
+            if previousInstallFailed { preference = .off }
         } catch {
             preference = .installFailed
             Self.log(error)
