@@ -9,6 +9,7 @@ final class WakePreferencesTests: XCTestCase {
 
             XCTAssertEqual(preferences.enabledSurfaces, Set(AgentSurface.allCases))
             XCTAssertFalse(preferences.preventsDisplaySleep)
+            XCTAssertFalse(preferences.keepsOpenCodeAwake)
             XCTAssertEqual(preferences.batteryCutoffPercentage, 15)
             XCTAssertFalse(preferences.startsAtLogin)
         }
@@ -45,12 +46,13 @@ final class WakePreferencesTests: XCTestCase {
 
     func testPreferencesRoundTripWithoutSessionState() {
         withDefaults { defaults in
-            let preferences = WakePreferences(
+            var preferences = WakePreferences(
                 enabledSurfaces: Set([.opencodeCLI, .claudeDesktop, .cursorCLI]),
                 preventsDisplaySleep: true,
                 batteryCutoffPercentage: nil,
                 startsAtLogin: true
             )
+            preferences.keepsOpenCodeAwake = true
             preferences.save(to: defaults)
 
             XCTAssertEqual(WakePreferences.load(from: defaults), preferences)

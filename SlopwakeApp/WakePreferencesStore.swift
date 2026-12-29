@@ -24,6 +24,11 @@ final class WakePreferencesStore {
         persist()
     }
 
+    func setKeepsOpenCodeAwake(_ enabled: Bool) {
+        value.keepsOpenCodeAwake = enabled
+        persist()
+    }
+
     func setPreventsDisplaySleep(_ enabled: Bool) {
         value.preventsDisplaySleep = enabled
         persist()

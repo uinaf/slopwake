@@ -6,6 +6,32 @@ import XCTest
 
 @MainActor
 final class WakeMenuModelTests: XCTestCase {
+    func testOpenCodeDisplayOverrideFollowsAutomaticHoldOnly() {
+        withModel { model, controller, automatic, battery, _ in
+            model.setKeepsOpenCodeAwake(true)
+            XCTAssertTrue(automatic.keepsOpenCodeAwake)
+            automatic.publish(AutomaticWakeState(shouldHold: true, sources: [
+                AutomaticWakeSource(surface: .opencodeDesktop, evidence: .appRunning)
+            ]))
+            XCTAssertEqual(controller.preventDisplaySleepInvocations.last, true)
+            XCTAssertFalse(model.preferences.preventsDisplaySleep)
+            battery.state = BatteryState(percentage: 10, powerSource: .battery)
+            battery.stateChangeHandler?(battery.state)
+            XCTAssertFalse(model.isHolding)
+            battery.state = .externalPower
+            battery.stateChangeHandler?(battery.state)
+            XCTAssertTrue(model.isHolding)
+            model.startManualHold(.oneHour)
+            model.pauseAutomaticUntilResumed()
+            XCTAssertEqual(controller.preventDisplaySleepInvocations.last, false)
+            model.resumeAutomatic()
+            XCTAssertEqual(controller.preventDisplaySleepInvocations.last, true)
+            automatic.publish(AutomaticWakeState(shouldHold: false, sources: []))
+            XCTAssertTrue(model.isHolding)
+            XCTAssertEqual(controller.preventDisplaySleepInvocations.last, false)
+        }
+    }
+
     func testDetectorMenuGroupsCoverEverySurfaceExactlyOnce() {
         let groupedSurfaces = DetectorMenuGroup.all.flatMap { [$0.desktop, $0.cli] }
 
@@ -504,6 +530,7 @@ private final class FakeWakeController: WakeHolding {
 
 @MainActor
 private final class FakeAutomaticMonitor: AutomaticWakeMonitoring {
+    var keepsOpenCodeAwake = false
     var state: AutomaticWakeState
     var enabledSurfaces = Set(AgentSurface.allCases)
     var stateChangeHandler: ((AutomaticWakeState) -> Void)?

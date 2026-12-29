@@ -31,9 +31,15 @@ The installer checks the digest, signature, and Gatekeeper, then installs to
 - Pause automatic holds for a while or until resumed.
 - Detection for OpenCode, Codex, Claude, and Cursor, desktop and CLI, each
   toggled separately.
-- Display sleep stays allowed unless you turn it off.
+- Display sleep stays allowed by default.
 - Battery cutoff, or off.
 - Start at Login: opt-in.
+
+To keep the Mac and display awake even when OpenCode Desktop is idle, enable
+**Detectors → OpenCode → Desktop** and **Keep Mac and display awake while open**.
+This runs `caffeinate -dims` until you quit the last OpenCode desktop app.
+Closing its windows can leave it running. Automatic pause and battery cutoff
+still apply. Other holds keep their usual display setting.
 
 The command-line detector includes background services and the tools they
 run. It starts a hold when it sees CPU activity and releases it after 30

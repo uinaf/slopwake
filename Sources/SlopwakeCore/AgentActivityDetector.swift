@@ -25,6 +25,7 @@ public enum AgentSurface: String, CaseIterable, Hashable, Sendable {
 }
 
 public enum AgentActivityEvidence: String, Equatable, Sendable {
+    case appRunning = "app running"
     case activeProcess = "active process"
     case recentActivity = "recent activity"
 }
@@ -516,6 +517,17 @@ public struct AgentActivityDetector: Sendable {
             return .activeProcess
         }
         return .recentActivity
+    }
+
+    public static func usingOpenCodePresence(
+        insteadOfActivityIn activity: AutomaticWakeState,
+        runningBundles: some Sequence<String>
+    ) -> AutomaticWakeState {
+        var sources = activity.sources.filter { $0.surface != .opencodeDesktop }
+        if runningBundles.contains(where: { desktopSurface(for: $0) == .opencodeDesktop }) {
+            sources.append(AutomaticWakeSource(surface: .opencodeDesktop, evidence: .appRunning))
+        }
+        return AutomaticWakeState(shouldHold: !sources.isEmpty, sources: sources)
     }
 
     private static func desktopSurface(for bundleIdentifier: String) -> AgentSurface? {

@@ -91,13 +91,14 @@ final class WakeMenuModel {
         self.loginItemController = loginItemController
         self.currentTime = currentTime
         isHolding = controller.isHolding
+        automaticMonitor.enabledSurfaces = preferenceStore.value.enabledSurfaces
+        automaticMonitor.keepsOpenCodeAwake = preferenceStore.value.keepsOpenCodeAwake
         automaticState = automaticMonitor.state
         latestAutomaticState = automaticMonitor.state
         loginItemState = loginItemController.state
         policyState = initialPolicyState
         latestPolicyState = initialPolicyState
 
-        automaticMonitor.enabledSurfaces = preferenceStore.value.enabledSurfaces
         controller.stateChangeHandler = { [weak self] in
             guard let self else {
                 return
@@ -187,6 +188,11 @@ final class WakeMenuModel {
         reconcileWakeHold()
     }
 
+    func setKeepsOpenCodeAwake(_ enabled: Bool) {
+        preferenceStore.setKeepsOpenCodeAwake(enabled)
+        automaticMonitor.keepsOpenCodeAwake = enabled
+    }
+
     func setPreventsDisplaySleep(_ enabled: Bool) {
         preferenceStore.setPreventsDisplaySleep(enabled)
         reconcileWakeHold()
@@ -269,7 +275,8 @@ final class WakeMenuModel {
                     return
                 }
                 try controller.start(
-                    preventDisplaySleep: preferenceStore.value.preventsDisplaySleep
+                    preventDisplaySleep: preferenceStore.value.preventsDisplaySleep ||
+                        latestPolicyState.requiresDisplayAwake
                 )
                 if !wakeHoldFailed {
                     latestWakeErrorMessage = nil

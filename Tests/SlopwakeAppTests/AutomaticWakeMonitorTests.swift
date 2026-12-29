@@ -5,6 +5,36 @@ import XCTest
 
 @MainActor
 final class AutomaticWakeMonitorTests: XCTestCase {
+    func testOpenCodePresenceSurvivesQuietAndMissingSamplesUntilLastAppQuits() async {
+        let apps = Mutex<[pid_t: String]>([1: "ai.opencode.desktop", 2: "anomaly.opencode-rune.beta"])
+        let seconds = Mutex<UInt64>(0)
+        let monitor = AutomaticWakeMonitor(
+            snapshotSource: FakeProcessSnapshotSource(result: nil),
+            bundleIdentifiers: { apps.withLock { $0 } },
+            currentTime: { MonotonicTime(seconds: seconds.withLock { $0 }) }
+        )
+        await monitor.poll()
+        XCTAssertFalse(monitor.state.shouldHold)
+        monitor.keepsOpenCodeAwake = true
+        XCTAssertEqual(monitor.state.sources, [
+            AutomaticWakeSource(surface: .opencodeDesktop, evidence: .appRunning)
+        ])
+        apps.withLock { $0[1] = nil }
+        seconds.withLock { $0 = 3_600 }
+        await monitor.poll()
+        XCTAssertTrue(monitor.state.shouldHold)
+        monitor.keepsOpenCodeAwake = false
+        XCTAssertFalse(monitor.state.shouldHold)
+        monitor.keepsOpenCodeAwake = true
+        monitor.enabledSurfaces.remove(.opencodeDesktop)
+        XCTAssertFalse(monitor.state.shouldHold)
+        monitor.enabledSurfaces.insert(.opencodeDesktop)
+        XCTAssertTrue(monitor.state.shouldHold)
+        apps.withLock { $0 = [3: "com.openai.codex"] }
+        await monitor.poll()
+        XCTAssertFalse(monitor.state.shouldHold)
+    }
+
     func testActiveCLISnapshotPublishesHoldStateAndIdleDaemonStaysIdle() async {
         let snapshotSource = FakeProcessSnapshotSource(
             result: SystemProcessSnapshot(

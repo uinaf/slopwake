@@ -10,7 +10,13 @@ final class AutomaticWakeMonitor {
     private var detector: AgentActivityDetector
     private var pollingTask: Task<Void, Never>?
 
-    var enabledSurfaces = Set(AgentSurface.allCases)
+    private var activity = AutomaticWakeState(shouldHold: false, sources: [])
+    var enabledSurfaces = Set(AgentSurface.allCases) {
+        didSet { refreshState() }
+    }
+    var keepsOpenCodeAwake = false {
+        didSet { refreshState() }
+    }
 
     private(set) var state = AutomaticWakeState(
         shouldHold: false,
@@ -70,18 +76,28 @@ final class AutomaticWakeMonitor {
             return
         }
         let now = currentTime()
-        let nextState: AutomaticWakeState
         if let snapshot = sampledProcesses {
-            nextState = detector.update(
+            activity = detector.update(
                 processes: snapshot.processes,
                 at: now,
                 unavailableProcessIdentifiers: snapshot.unavailableProcessIdentifiers,
                 enabledSurfaces: enabledSurfaces
             )
         } else {
-            nextState = detector.tickWithoutSnapshot(
+            activity = detector.tickWithoutSnapshot(
                 at: now,
                 enabledSurfaces: enabledSurfaces
+            )
+        }
+        refreshState(using: bundleIdentifiers)
+    }
+
+    private func refreshState(using identifiers: [pid_t: String]? = nil) {
+        var nextState = activity.restricted(to: enabledSurfaces)
+        if keepsOpenCodeAwake && enabledSurfaces.contains(.opencodeDesktop) {
+            nextState = AgentActivityDetector.usingOpenCodePresence(
+                insteadOfActivityIn: nextState,
+                runningBundles: (identifiers ?? bundleIdentifiers()).values
             )
         }
         guard nextState != state else {

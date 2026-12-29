@@ -150,6 +150,13 @@ private struct WakeMenu: View {
     ) -> some View {
         Section(title) {
             detectorToggle("desktop", systemImage: "macwindow", surface: desktop)
+            if desktop == .opencodeDesktop {
+                Toggle("keep Mac and display awake while open", isOn: Binding(
+                    get: { model.preferences.keepsOpenCodeAwake },
+                    set: { model.setKeepsOpenCodeAwake($0) }
+                ))
+                .disabled(!model.preferences.enabledSurfaces.contains(desktop))
+            }
             detectorToggle("command line", systemImage: "terminal", surface: cli)
         }
     }
