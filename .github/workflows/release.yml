@@ -172,7 +172,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: uinaf/.github/.github/workflows/sign-app.yml@4ad507fdeeaae4eeda316cf40ac1579a1557a255
+    uses: uinaf/.github/.github/workflows/sign-app.yml@dd6a2c6ff7344c09e2cb0dda11a01f5a2009fb1c
     with:
       team: 54QY62678F
       sha256: ${{ needs.build.outputs.sha256 }}
