@@ -172,8 +172,10 @@ calls.each do |name, target|
   abort "pin #{target} by SHA" unless ref.match?(%r{\Auinaf/\.github/\.github/workflows/#{target}\.yml@[a-f0-9]{40}\z})
 end
 abort "deny permissions by default" unless workflow["permissions"] == {}
+signing_keys = %w[APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64 APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD APPLE_NOTARY_API_KEY_P8_BASE64]
 jobs.each do |name, job|
-  abort "unexpected release secrets for #{name}" if job.key?("secrets")
+  keys = name == "sign" ? signing_keys : []
+  abort "unexpected release secrets for #{name}" unless job.fetch("secrets", {}) == keys.to_h { |key| [key, "${{ secrets.#{key} }}"] }
   other = job.reject { |key, _| key == "secrets" }
   abort "keep credentials out of #{name}" if job.key?("environment") || other.to_s.match?(/\bsecrets\s*[.\[]/i)
   abort "#{name} must propagate failures" if job["continue-on-error"]
