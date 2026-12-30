@@ -144,6 +144,7 @@ jobs:
       contents: read
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.digest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,6 +156,8 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version || '0.0.1' }}
       - run: ditto -c -k --keepParent DerivedData/Build/Build/Products/Release/slopwake.app unsigned.zip
+      - id: digest
+        run: echo "sha256=$(shasum -a 256 unsigned.zip | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -169,12 +172,14 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: uinaf/.github/.github/workflows/sign-app.yml@fb148bcad4d3b60f6fb4b37dd6d2ba46c6348bb3 # v5.1.1
-    secrets:
-      APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64 }}
-      APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
-      APPLE_NOTARY_API_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_API_KEY_P8_BASE64 }}
+    uses: uinaf/.github/.github/workflows/sign-app.yml@dd6a2c6ff7344c09e2cb0dda11a01f5a2009fb1c
     with:
+      team: 54QY62678F
+      sha256: ${{ needs.build.outputs.sha256 }}
+      profile: >-
+        {"app":"slopwake","executable":"slopwake","identifier":"dev.uinaf.slopwake",
+        "architectures":["arm64","x86_64"],"resources":["PkgInfo","Resources/AppIcon.icns","Resources/Assets.car"],
+        "archive":"slopwake-{version}-macos-universal.zip"}
       artifact-id: ${{ needs.build.outputs.artifact-id }}
       version: ${{ needs.plan.outputs.version }}
 

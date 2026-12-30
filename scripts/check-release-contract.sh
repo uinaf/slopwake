@@ -35,7 +35,7 @@ awk '
   }
 ' scripts/install.sh
 ruby -rjson -e 'JSON.parse(File.read("renovate.json"))'
-ruby -ryaml -rstrscan - <<'RUBY'
+ruby -ryaml -rstrscan -rjson - <<'RUBY'
 def evaluate(source, context)
   scanner = StringScanner.new(source)
   tokens = []
@@ -172,12 +172,8 @@ calls.each do |name, target|
   abort "pin #{target} by SHA" unless ref.match?(%r{\Auinaf/\.github/\.github/workflows/#{target}\.yml@[a-f0-9]{40}\z})
 end
 abort "deny permissions by default" unless workflow["permissions"] == {}
-release_keys = {
-  "sign"=>%w[APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64 APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD APPLE_NOTARY_API_KEY_P8_BASE64]
-}
 jobs.each do |name, job|
-  expected_keys = release_keys.fetch(name, []).to_h { |key| [key, "${{ secrets.#{key} }}"] }
-  abort "unexpected release secrets for #{name}" unless job.fetch("secrets", {}) == expected_keys
+  abort "unexpected release secrets for #{name}" if job.key?("secrets")
   other = job.reject { |key, _| key == "secrets" }
   abort "keep credentials out of #{name}" if job.key?("environment") || other.to_s.match?(/\bsecrets\s*[.\[]/i)
   abort "#{name} must propagate failures" if job["continue-on-error"]
@@ -200,6 +196,7 @@ context = github("push", "8", {
   "needs.plan.outputs.version"=>"1.2.3", "needs.plan.outputs.notes-id"=>"101",
   "needs.plan.outputs.binding"=>"sha256:" + "a" * 64,
   "needs.build.outputs.artifact-id"=>"102", "needs.sign.outputs.artifact-id"=>"103",
+  "needs.build.outputs.sha256"=>"b" * 64,
   "needs.sign.result"=>"success", "needs.trial.result"=>"success", "needs.publish.outputs.state"=>"complete"
 })
 enabled = lambda { |name, changes| condition(jobs.fetch(name)["if"], context.merge(changes)) }
@@ -227,13 +224,17 @@ abort "cask must require successful inspection" if jobs.fetch("cask").key?("if")
 archive = "slopwake-1.2.3-macos-universal.zip"
 manifest = {"tag"=>"v1.2.3", "checksums"=>"SHA256SUMS", "archives"=>archive}
 inputs = {
-  "sign"=>{"version"=>"1.2.3", "artifact-id"=>"102"},
+  "sign"=>{"version"=>"1.2.3", "artifact-id"=>"102", "sha256"=>"b" * 64, "team"=>"54QY62678F",
+           "profile"=>{"app"=>"slopwake", "executable"=>"slopwake", "identifier"=>"dev.uinaf.slopwake",
+                       "architectures"=>%w[arm64 x86_64], "resources"=>%w[PkgInfo Resources/AppIcon.icns Resources/Assets.car],
+                       "archive"=>"slopwake-{version}-macos-universal.zip"}},
   "publish"=>{"artifact-id"=>"103", "notes-id"=>"101", "binding"=>"sha256:" + "a" * 64},
   "inspect"=>manifest.merge("require-bloodletter"=>true),
   "cask"=>{"version"=>"1.2.3", "artifact-id"=>"103", "notes-id"=>"101", "binding"=>"sha256:" + "a" * 64}
 }
 inputs.each do |name, expected|
   actual = jobs.fetch(name).fetch("with").transform_values { |value| resolve(value, context) }
+  actual["profile"] = JSON.parse(actual.fetch("profile")) if name == "sign"
   abort "#{name} must use the planned version and same-run artifacts" unless actual == expected
 end
 %w[verify-product build trial].each do |name|
@@ -242,12 +243,14 @@ end
   abort "select Xcode 27.3 in #{name}" unless job.fetch("steps").any? { |step| step.dig("with", "xcode-version") == "27.3" }
 end
 build = jobs.fetch("build")
+abort "expose the ZIP digest" unless build.dig("outputs", "sha256") == '${{ steps.digest.outputs.sha256 }}'
 abort "expose the unsigned upload ID" unless build.dig("outputs", "artifact-id") == '${{ steps.upload.outputs.artifact-id }}'
 upload = build.fetch("steps").find { |step| step["id"] == "upload" }
 abort "upload only unsigned.zip" unless upload.dig("with", "path") == "unsigned.zip" && upload["uses"].start_with?("actions/upload-artifact@")
 commands = build.fetch("steps").map { |step| step["run"] }.compact
 unless commands == ['make build RELEASE_VERSION="$VERSION" BUILD_NUMBER="$GITHUB_RUN_NUMBER"',
-                    'ditto -c -k --keepParent DerivedData/Build/Build/Products/Release/slopwake.app unsigned.zip']
+                    'ditto -c -k --keepParent DerivedData/Build/Build/Products/Release/slopwake.app unsigned.zip',
+                    %q{echo "sha256=$(shasum -a 256 unsigned.zip | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"}]
   abort "package the versioned unsigned release build"
 end
 version = build.fetch("steps").find { |step| step["run"] == commands.first }.dig("env","VERSION")
