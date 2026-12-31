@@ -25,6 +25,16 @@ The installer checks the digest, signature, and Gatekeeper, then installs to
 `~/Applications` without administrator access. Or download the ZIP from
 [GitHub Releases].
 
+## Try a manual hold
+
+Open `slopwake.app`, click its menu bar icon and choose **manual hold → 30 minutes**.
+Reopen the menu and look for **awake · manual** and the time left at the top.
+If automatic detection is also keeping your Mac awake, it shows **awake · manual + automatic**.
+To end the timer early, choose **manual hold → end manual hold**.
+
+If you see **battery limited**, plug in your Mac and check again. On battery,
+Slopwake suspends holds at or below the cutoff (15% by default).
+
 ## Updates
 
 Turn on **updates → automatic updates** to check GitHub at launch and daily
