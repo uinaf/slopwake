@@ -28,9 +28,12 @@ The installer checks the digest, signature, and Gatekeeper, then installs to
 ## Try a manual hold
 
 Open `slopwake.app`, click its menu bar icon and choose **manual hold → 30 minutes**.
-Reopen the menu. The top line shows **awake · manual** and the time left.
+Reopen the menu and look for **awake · manual** and the time left at the top.
 If automatic detection is also keeping your Mac awake, it shows **awake · manual + automatic**.
-To stop early, choose **manual hold → end manual hold**.
+To end the timer early, choose **manual hold → end manual hold**.
+
+If you see **battery limited**, plug in your Mac and check again. On battery,
+Slopwake suspends holds at or below the cutoff (15% by default).
 
 ## Updates
 
