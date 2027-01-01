@@ -1,7 +1,6 @@
-name: CI
+name: Release
 
 on:
-  pull_request:
   push:
     branches: [main]
   workflow_dispatch:
@@ -9,138 +8,21 @@ on:
 permissions: {}
 
 concurrency:
-  group: release-${{ github.repository }}-${{ github.event_name == 'pull_request' && github.run_id || github.ref }}
+  group: release-${{ github.repository }}-${{ github.ref }}
   cancel-in-progress: false
   queue: max
 
 jobs:
-  changes:
-    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip ci]') }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      product: ${{ steps.filter.outputs.product }}
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/verification-paths.yml
-          sparse-checkout-cone-mode: false
-
-      - id: filter
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        with:
-          filters: .github/verification-paths.yml
-
-  verify-contract:
-    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip ci]') }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Verify release contract
-        run: make release-check
-
-  verify-product:
-    needs: [changes]
-    if: ${{ github.event_name != 'pull_request' || needs.changes.outputs.product == 'true' }}
-    runs-on: ${{ vars.CI_RUNNER_MACOS || 'zci-macos' }}
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    concurrency:
-      group: verify-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Read Xcode version
-        id: xcode
-        run: echo "version=$(tr -d '[:space:]' < .xcode-version)" >> "$GITHUB_OUTPUT"
-
-      - name: Select Xcode
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: ${{ steps.xcode.outputs.version }}
-
-      - name: Fingerprint Xcode toolchain
-        id: xcode-toolchain
-        run: xcodebuild -version > .xcode-version-ci
-
-      - name: Restore SwiftPM build cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .build
-          key: verify-swiftpm-v1-${{ github.event.repository.name }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.xcode-version-ci') }}-${{ hashFiles('Package.swift', 'Sources/**', 'Tests/SlopwakeCoreTests/**', 'Makefile') }}
-          restore-keys: |
-            verify-swiftpm-v1-${{ github.event.repository.name }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.xcode-version-ci') }}-
-
-      - name: Restore incremental Xcode build cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            .artifacts/toolchain
-            .artifacts/xcodegen
-            Slopwake.xcodeproj
-            DerivedData/Test
-            DerivedData/Build
-          key: verify-xcode-v1-${{ github.event.repository.name }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.xcode-version-ci') }}-${{ hashFiles('Package.swift', 'project.yml', 'Sources/**', 'SlopwakeApp/**', 'Tests/**', 'Makefile', 'scripts/generate-project.sh', 'scripts/install-xcodegen.sh', '.github/workflows/release.yml') }}
-          restore-keys: |
-            verify-xcode-v1-${{ github.event.repository.name }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.xcode-version-ci') }}-
-
-      - name: Verify
-        run: make verify-product-lanes -j3
-
-  verify:
-    needs: [changes, verify-contract, verify-product]
-    if: ${{ always() && (github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip ci]')) }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - name: Require selected verification
-        if: >-
-          needs.changes.result != 'success' || needs.verify-contract.result != 'success' ||
-          (needs.changes.outputs.product != 'true' && needs.changes.outputs.product != 'false') ||
-          needs.verify-product.result != (github.event_name == 'pull_request' && needs.changes.outputs.product == 'false' && 'skipped' || 'success')
-        run: exit 1
-
-      - name: Check out for the scan
-        if: ${{ !cancelled() }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Scan
-        if: ${{ !cancelled() }}
-        uses: uinaf/.github/.github/actions/scan@673c908af2bb38ca2a43758b70be756719116003 # v4.16.0
-
   plan:
-    needs: verify
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
     uses: uinaf/.github/.github/workflows/plan-track.yml@08d699dd2c62e326e87ef0180515dcdd26755381 # v6.3.2
 
   build:
-    needs: [verify, plan]
+    needs: plan
     if: >-
-      !cancelled() && needs.verify.result == 'success' &&
-      (github.event_name == 'workflow_dispatch' ||
+      !cancelled() && (github.event_name == 'workflow_dispatch' ||
       needs.plan.result == 'success' && needs.plan.outputs.version != '')
     runs-on: ${{ vars.CI_RUNNER_MACOS || 'zci-macos' }}
     timeout-minutes: 20
@@ -153,6 +35,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Scan
+        uses: uinaf/.github/.github/actions/scan@673c908af2bb38ca2a43758b70be756719116003 # v4.16.0
       - name: Read Xcode version
         id: xcode
         run: echo "version=$(tr -d '[:space:]' < .xcode-version)" >> "$GITHUB_OUTPUT"
@@ -160,7 +44,8 @@ jobs:
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: ${{ steps.xcode.outputs.version }}
-      - run: make build RELEASE_VERSION="$VERSION" BUILD_NUMBER="$GITHUB_RUN_NUMBER"
+      - name: Verify and build
+        run: make -j4 release-check verify-product-lanes RELEASE_VERSION="$VERSION" BUILD_NUMBER="$GITHUB_RUN_NUMBER"
         env:
           VERSION: ${{ needs.plan.outputs.version || '0.0.1' }}
       - run: ditto -c -k --keepParent DerivedData/Build/Build/Products/Release/slopwake.app unsigned.zip

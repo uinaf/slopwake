@@ -114,7 +114,6 @@ end
 
 def github(event, run_id, extra = {})
   {
-    "github.workflow" => "CI",
     "github.repository" => "uinaf/slopwake",
     "github.event_name" => event,
     "github.ref" => event == "pull_request" ? "refs/pull/7/merge" : "refs/heads/main",
@@ -129,42 +128,31 @@ def concurrency(job, context)
   [resolve(settings["group"], context).to_s, truthy?(resolve(settings.fetch("cancel-in-progress", false), context))]
 end
 
-workflow = YAML.load_file(".github/workflows/release.yml")
-triggers = workflow.key?("on") ? workflow["on"] : workflow[true]
-abort "preserve required CI verification" unless workflow["name"] == "CI" && triggers.key?("pull_request") && triggers.dig("push", "branches") == ["main"]
-abort "dispatch must only rehearse" unless triggers.fetch("workflow_dispatch").nil?
-jobs = workflow.fetch("jobs")
-abort "verify must gate every lane" unless jobs.dig("verify", "needs") == %w[changes verify-contract verify-product]
+triggers = lambda { |file| file.key?("on") ? file["on"] : file[true] }
+checks = YAML.load_file(".github/workflows/verify.yml")
+abort "pull requests must run only the verify job" unless triggers.call(checks) == {"pull_request"=>nil} && checks.fetch("jobs").keys == ["verify"]
+verify = checks.dig("jobs", "verify")
+abort "every pull request must run verify" if verify.key?("if") || verify["continue-on-error"]
+pull_requests = %w[1 2].map { |id| concurrency(checks, github("pull_request", id)) }
+unless pull_requests.uniq.size == 1 && pull_requests.all?(&:last)
+  abort "verify must cancel superseded runs of the same pull request"
+end
+lanes = verify.fetch("steps").select { |step| step["run"].to_s.start_with?("make ") }
+product = "steps.changes.outputs.product != 'false'"
+unless lanes.map { |step| step.values_at("run", "if", "continue-on-error") } == [["make release-check", nil, nil], ["make test -j2", product, nil]]
+  abort "verify must check the contract and test product changes"
+end
 
-product = jobs.fetch("verify-product")
-pull_requests = %w[1 2].map { |id| concurrency(product, github("pull_request", id)) }
-unless pull_requests.map(&:first).uniq.size == 1 && pull_requests.all?(&:last)
-  abort "verify-product must cancel superseded runs of the same pull request"
-end
-%w[push workflow_dispatch].each do |event|
-  runs = %w[3 4].map { |id| concurrency(product, github(event, id)) }
-  if runs[0][0] == runs[1][0] || runs.any?(&:last)
-    abort "verify-product must give every #{event} run its own group and never cancel it"
-  end
-end
-product_steps = product.fetch("steps")
-abort "verify-product must fingerprint the Xcode toolchain" unless product_steps.any? { |step| step["id"] == "xcode-toolchain" }
-caches = product_steps.select { |step| step["uses"].to_s.start_with?("actions/cache@") }
-cache_paths = lambda do |prefix|
-  step = caches.find { |cache| cache.dig("with", "key").to_s.start_with?(prefix) }
-  abort "verify-product must restore a #{prefix} cache" unless step
-  step.dig("with", "path").to_s.split("\n").map(&:strip)
-end
-cache_paths.call("verify-swiftpm-v1-")
-xcode_paths = cache_paths.call("verify-xcode-v1-")
-missing = [".artifacts/xcodegen", "Slopwake.xcodeproj", "DerivedData/Test", "DerivedData/Build"] - xcode_paths
-abort "the Xcode cache must keep #{missing.join(', ')}" unless missing.empty?
+workflow = YAML.load_file(".github/workflows/release.yml")
+on = triggers.call(workflow)
+abort "release only from main or as a rehearsal" unless on.keys.sort == %w[push workflow_dispatch] && on.dig("push", "branches") == ["main"]
+abort "dispatch must only rehearse" unless on.fetch("workflow_dispatch").nil?
+jobs = workflow.fetch("jobs")
 
 release_runs = [%w[push 5], %w[push 6], %w[workflow_dispatch 7]].map { |event, id| concurrency(workflow, github(event, id)) }
 unless release_runs.map(&:first).uniq.size == 1 && release_runs.none?(&:last) && workflow.dig("concurrency", "queue") == "max"
   abort "release must queue every run in one non-cancelling group"
 end
-abort "PR verification must not queue behind itself" unless %w[1 2].map { |id| concurrency(workflow, github("pull_request", id)).first }.uniq.size == 2
 
 calls = {"plan"=>"plan-track", "sign"=>"sign-app", "publish"=>"publish-track", "inspect"=>"inspect-release", "cask"=>"update-cask"}
 calls.each do |name, target|
@@ -186,7 +174,7 @@ end
 abort "cask needs OIDC and read access to the inspected release and signed artifact" unless jobs.dig("cask", "permissions") == {"id-token"=>"write", "actions"=>"read", "contents"=>"read", "attestations"=>"read"}
 
 chain = {
-  "plan"=>%w[verify], "build"=>%w[verify plan], "sign"=>%w[plan build],
+  "plan"=>[], "build"=>%w[plan], "sign"=>%w[plan build],
   "trial"=>%w[plan sign], "attest"=>%w[plan sign trial], "publish"=>%w[plan sign attest],
   "inspect"=>%w[plan publish], "cask"=>%w[plan sign inspect]
 }
@@ -194,7 +182,7 @@ chain.each do |name, dependencies|
   abort "wrong dependencies for #{name}" unless Array(jobs.dig(name, "needs")).sort == dependencies.sort
 end
 context = github("push", "8", {
-  "cancelled()"=>false, "needs.verify.result"=>"success", "needs.plan.result"=>"success",
+  "cancelled()"=>false, "needs.plan.result"=>"success",
   "needs.plan.outputs.version"=>"1.2.3", "needs.plan.outputs.notes-id"=>"101",
   "needs.plan.outputs.binding"=>"sha256:" + "a" * 64,
   "needs.build.outputs.artifact-id"=>"102", "needs.sign.outputs.artifact-id"=>"103",
@@ -209,10 +197,10 @@ chain.each_key { |name| abort "#{name} must run for a release" unless enabled.ca
   end
 end
 manual = github("workflow_dispatch", "9", {"needs.plan.result"=>"skipped", "needs.plan.outputs.version"=>""})
-abort "dispatch must rehearse packaging after verification" unless enabled.call("build", manual) && !enabled.call("build", manual.merge("needs.verify.result"=>"failure"))
+abort "dispatch must rehearse packaging" unless enabled.call("build", manual)
 abort "empty plan must stop before packaging" if enabled.call("build", {"needs.plan.outputs.version"=>""})
-abort "failed verification must block packaging" if enabled.call("build", {"needs.verify.result"=>"failure"})
 abort "cancelled workflow must stop" if enabled.call("build", {"cancelled()"=>true})
+abort "sign must need a successful build" if jobs.dig("sign", "if").include?("()")
 abort "missing signed artifact" if enabled.call("attest", {"needs.sign.outputs.artifact-id"=>""})
 %w[failure skipped cancelled].each do |result|
   abort "trial requires successful signing" if enabled.call("trial", {"needs.sign.result"=>result})
@@ -242,10 +230,9 @@ end
 expected_xcode = File.read(".xcode-version").strip
 abort "invalid .xcode-version" unless expected_xcode.match?(/\A\d+\.\d+\z/)
 read_xcode = %q{echo "version=$(tr -d '[:space:]' < .xcode-version)" >> "$GITHUB_OUTPUT"}
-%w[verify-product build trial].each do |name|
-  job = jobs.fetch(name)
+{"verify"=>verify, "build"=>jobs.fetch("build"), "trial"=>jobs.fetch("trial")}.each do |name, job|
   steps = job.fetch("steps")
-  abort "honor CI_RUNNER_MACOS in #{name}" unless resolve(job["runs-on"], {"vars.CI_RUNNER_MACOS"=>"custom"}) == "custom" && resolve(job["runs-on"], {"vars.CI_RUNNER_MACOS"=>""}) == "zci-macos"
+  abort "honor CI_RUNNER_MACOS in #{name}" unless name == "verify" || resolve(job["runs-on"], {"vars.CI_RUNNER_MACOS"=>"custom"}) == "custom" && resolve(job["runs-on"], {"vars.CI_RUNNER_MACOS"=>""}) == "zci-macos"
   abort "read .xcode-version in #{name}" unless steps.any? { |step| step["id"] == "xcode" && step["run"] == read_xcode }
   select = steps.find { |step| step["uses"].to_s.start_with?("maxim-lobanov/setup-xcode@") }
   abort "select Xcode from .xcode-version in #{name}" unless select && select.dig("with", "xcode-version") == '${{ steps.xcode.outputs.version }}'
@@ -257,11 +244,13 @@ upload = build.fetch("steps").find { |step| step["id"] == "upload" }
 abort "upload only unsigned.zip" unless upload.dig("with", "path") == "unsigned.zip" && upload["uses"].start_with?("actions/upload-artifact@")
 commands = build.fetch("steps").map { |step| step["run"] }.compact
 unless commands == [read_xcode,
-                    'make build RELEASE_VERSION="$VERSION" BUILD_NUMBER="$GITHUB_RUN_NUMBER"',
+                    'make -j4 release-check verify-product-lanes RELEASE_VERSION="$VERSION" BUILD_NUMBER="$GITHUB_RUN_NUMBER"',
                     'ditto -c -k --keepParent DerivedData/Build/Build/Products/Release/slopwake.app unsigned.zip',
                     %q{echo "sha256=$(shasum -a 256 unsigned.zip | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"}]
-  abort "package the versioned unsigned release build"
+  abort "verify, build and package the planned version in that order"
 end
+abort "scan the commit to release" unless build.fetch("steps").any? { |step| step["uses"].to_s.match?(%r{\Auinaf/\.github/\.github/actions/scan@[a-f0-9]{40}\z}) }
+abort "a failed check must stop the build" if build.fetch("steps").any? { |step| step["if"] || step["continue-on-error"] }
 version = build.fetch("steps").find { |step| step["run"] == commands[1] }.dig("env","VERSION")
 abort "stamp the planned version" unless resolve(version, context) == "1.2.3" && resolve(version, manual) == "0.0.1"
 %w[trial attest].each do |name|

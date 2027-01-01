@@ -8,7 +8,9 @@ open Slopwake.xcodeproj
 make verify               # full local gate
 ```
 
-Focused targets live in the [`Makefile`](Makefile).
+Focused targets live in the [`Makefile`](Makefile). Pull requests run [Verify](.github/workflows/verify.yml):
+the release contract, and the tests when product files change. The universal Release build runs
+[before a release](docs/releasing.md).
 
 ## Website
 
