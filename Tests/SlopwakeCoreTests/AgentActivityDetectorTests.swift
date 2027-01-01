@@ -283,13 +283,13 @@ final class AgentActivityDetectorTests: XCTestCase {
 
     func testGrokBuildBinariesAndRetiredAliasesInBothModes() {
         let supported = [
-            "agent-host-2.0.31-macos-aarch64", "agent-host-2.0.123-macos-x86_64",
+            "agent-host-1.2.3-macos-aarch64", "agent-host-1.2.34-macos-x86_64",
             "grok-macos-aarch64", "grok-macos-x86_64", "grok-build"
         ]
         let ignored = [
             "cursor", "cursor-agent", "agent", "node", "agent-host", "grok",
-            "agent-host-2.0.31-linux-aarch64", "agent-host-2.0.31-macos-aarch64-helper",
-            "agent-host-other-macos-x86_64", "agent-host-2.0.123-macos-aarch6"
+            "agent-host-1.2.3-linux-aarch64", "agent-host-1.2.3-macos-aarch64-helper",
+            "agent-host-other-macos-x86_64", "agent-host-1.2.34-macos-aarch6"
         ]
         for name in supported + ignored {
             var detector = AgentActivityDetector()
@@ -691,7 +691,7 @@ final class AgentActivityDetectorTests: XCTestCase {
             bundle: "com.todesktop.230313mzl4w4u92",
             cpu: 100
         )
-        let child = sample(pid: 41, parent: 40, name: "agent-host-2.0.31-macos-aarch64", terminal: false)
+        let child = sample(pid: 41, parent: 40, name: "agent-host-1.2.3-macos-aarch64", terminal: false)
 
         let result = detector.update(processes: [desktop, child], at: time(0))
         XCTAssertFalse(result.shouldHold)
@@ -739,7 +739,7 @@ final class AgentActivityDetectorTests: XCTestCase {
         let baseline = sample(
             pid: 41,
             parent: 40,
-            name: "agent-host-2.0.31-macos-aarch64",
+            name: "agent-host-1.2.3-macos-aarch64",
             terminal: true,
             cpu: 200
         )
@@ -752,7 +752,7 @@ final class AgentActivityDetectorTests: XCTestCase {
                     sample(
                         pid: 41,
                         parent: 40,
-                        name: "agent-host-2.0.31-macos-aarch64",
+                        name: "agent-host-1.2.3-macos-aarch64",
                         terminal: true,
                         cpu: 50_000_200
                     ),
