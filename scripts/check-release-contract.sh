@@ -241,7 +241,7 @@ inputs.each do |name, expected|
 end
 expected_xcode = File.read(".xcode-version").strip
 abort "invalid .xcode-version" unless expected_xcode.match?(/\A\d+\.\d+\z/)
-read_xcode = 'echo "version=$(cat .xcode-version)" >> "$GITHUB_OUTPUT"'
+read_xcode = %q{echo "version=$(tr -d '[:space:]' < .xcode-version)" >> "$GITHUB_OUTPUT"}
 %w[verify-product build trial].each do |name|
   job = jobs.fetch(name)
   steps = job.fetch("steps")
