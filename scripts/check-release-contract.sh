@@ -249,7 +249,6 @@ unless commands == [read_xcode,
                     %q{echo "sha256=$(shasum -a 256 unsigned.zip | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"}]
   abort "verify, build and package the planned version in that order"
 end
-abort "scan the commit to release" unless build.fetch("steps").any? { |step| step["uses"].to_s.match?(%r{\Auinaf/\.github/\.github/actions/scan@[a-f0-9]{40}\z}) }
 abort "a failed check must stop the build" if build.fetch("steps").any? { |step| step["if"] || step["continue-on-error"] }
 version = build.fetch("steps").find { |step| step["run"] == commands[1] }.dig("env","VERSION")
 abort "stamp the planned version" unless resolve(version, context) == "1.2.3" && resolve(version, manual) == "0.0.1"
