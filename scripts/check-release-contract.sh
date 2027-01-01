@@ -138,7 +138,7 @@ unless pull_requests.uniq.size == 1 && pull_requests.all?(&:last)
   abort "verify must cancel superseded runs of the same pull request"
 end
 lanes = verify.fetch("steps").select { |step| step["run"].to_s.start_with?("make ") }
-product = "steps.changes.outputs.product == 'true'"
+product = "steps.changes.outputs.product != 'false'"
 unless lanes.map { |step| step.values_at("run", "if", "continue-on-error") } == [["make release-check", nil, nil], ["make test -j2", product, nil]]
   abort "verify must check the contract and test product changes"
 end
@@ -249,6 +249,7 @@ unless commands == [read_xcode,
                     %q{echo "sha256=$(shasum -a 256 unsigned.zip | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"}]
   abort "verify, build and package the planned version in that order"
 end
+abort "scan the commit to release" unless build.fetch("steps").any? { |step| step["uses"].to_s.match?(%r{\Auinaf/\.github/\.github/actions/scan@[a-f0-9]{40}\z}) }
 abort "a failed check must stop the build" if build.fetch("steps").any? { |step| step["if"] || step["continue-on-error"] }
 version = build.fetch("steps").find { |step| step["run"] == commands[1] }.dig("env","VERSION")
 abort "stamp the planned version" unless resolve(version, context) == "1.2.3" && resolve(version, manual) == "0.0.1"

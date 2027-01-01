@@ -30,12 +30,12 @@ jobs:
         id: xcode
         run: echo "version=$(tr -d '[:space:]' < .xcode-version)" >> "$GITHUB_OUTPUT"
       - name: Select Xcode
-        if: steps.changes.outputs.product == 'true'
+        if: steps.changes.outputs.product != 'false'
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: ${{ steps.xcode.outputs.version }}
       - name: Test
-        if: steps.changes.outputs.product == 'true'
+        if: steps.changes.outputs.product != 'false'
         run: make test -j2
       - name: Scan
         if: ${{ !cancelled() }}

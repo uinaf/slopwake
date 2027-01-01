@@ -24,7 +24,7 @@ project:
 test: core-test app-test
 
 core-test:
-	swift test --parallel
+	swift test --parallel --disable-index-store
 
 app-test: project
 	xcodebuild \
@@ -36,6 +36,7 @@ app-test: project
 		-disableAutomaticPackageResolution \
 		-skipPackageUpdates \
 		CODE_SIGN_IDENTITY=- \
+		COMPILER_INDEX_STORE_ENABLE=NO \
 		ONLY_ACTIVE_ARCH=YES \
 		ARCHS=$(HOST_ARCH) \
 		test
