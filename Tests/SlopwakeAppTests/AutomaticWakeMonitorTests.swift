@@ -13,7 +13,7 @@ final class AutomaticWakeMonitorTests: XCTestCase {
         let source = FakeProcessSnapshotSource(result: SystemProcessSnapshot(
             processes: [
                 sample(pid: 5, name: "opencode"), sample(pid: 6, name: "codex"),
-                sample(pid: 7, name: "claude"), sample(pid: 8, name: "agent-host-2.0.31-macos-aarch64")
+                sample(pid: 7, name: "claude"), sample(pid: 8, name: "agent-host-1.2.3-macos-aarch64")
             ],
             unavailableProcessIdentifiers: []
         ))
