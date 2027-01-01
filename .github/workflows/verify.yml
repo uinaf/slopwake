@@ -1,0 +1,42 @@
+name: Verify
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify release contract
+        run: make release-check
+      - id: changes
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: .github/verification-paths.yml
+      - name: Read Xcode version
+        id: xcode
+        run: echo "version=$(tr -d '[:space:]' < .xcode-version)" >> "$GITHUB_OUTPUT"
+      - name: Select Xcode
+        if: steps.changes.outputs.product == 'true'
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: ${{ steps.xcode.outputs.version }}
+      - name: Test
+        if: steps.changes.outputs.product == 'true'
+        run: make test -j2
+      - name: Scan
+        if: ${{ !cancelled() }}
+        uses: uinaf/.github/.github/actions/scan@673c908af2bb38ca2a43758b70be756719116003 # v4.16.0
