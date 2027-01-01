@@ -239,10 +239,16 @@ inputs.each do |name, expected|
   actual["profile"] = JSON.parse(actual.fetch("profile")) if name == "sign"
   abort "#{name} must use the planned version and same-run artifacts" unless actual == expected
 end
+expected_xcode = File.read(".xcode-version").strip
+abort "invalid .xcode-version" unless expected_xcode.match?(/\A\d+\.\d+\z/)
+read_xcode = 'echo "version=$(cat .xcode-version)" >> "$GITHUB_OUTPUT"'
 %w[verify-product build trial].each do |name|
   job = jobs.fetch(name)
+  steps = job.fetch("steps")
   abort "honor CI_RUNNER_MACOS in #{name}" unless resolve(job["runs-on"], {"vars.CI_RUNNER_MACOS"=>"custom"}) == "custom" && resolve(job["runs-on"], {"vars.CI_RUNNER_MACOS"=>""}) == "zci-macos"
-  abort "select Xcode 27.3 in #{name}" unless job.fetch("steps").any? { |step| step.dig("with", "xcode-version") == "27.3" }
+  abort "read .xcode-version in #{name}" unless steps.any? { |step| step["id"] == "xcode" && step["run"] == read_xcode }
+  select = steps.find { |step| step["uses"].to_s.start_with?("maxim-lobanov/setup-xcode@") }
+  abort "select Xcode from .xcode-version in #{name}" unless select && select.dig("with", "xcode-version") == '${{ steps.xcode.outputs.version }}'
 end
 build = jobs.fetch("build")
 abort "expose the ZIP digest" unless build.dig("outputs", "sha256") == '${{ steps.digest.outputs.sha256 }}'
@@ -250,12 +256,13 @@ abort "expose the unsigned upload ID" unless build.dig("outputs", "artifact-id")
 upload = build.fetch("steps").find { |step| step["id"] == "upload" }
 abort "upload only unsigned.zip" unless upload.dig("with", "path") == "unsigned.zip" && upload["uses"].start_with?("actions/upload-artifact@")
 commands = build.fetch("steps").map { |step| step["run"] }.compact
-unless commands == ['make build RELEASE_VERSION="$VERSION" BUILD_NUMBER="$GITHUB_RUN_NUMBER"',
+unless commands == [read_xcode,
+                    'make build RELEASE_VERSION="$VERSION" BUILD_NUMBER="$GITHUB_RUN_NUMBER"',
                     'ditto -c -k --keepParent DerivedData/Build/Build/Products/Release/slopwake.app unsigned.zip',
                     %q{echo "sha256=$(shasum -a 256 unsigned.zip | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"}]
   abort "package the versioned unsigned release build"
 end
-version = build.fetch("steps").find { |step| step["run"] == commands.first }.dig("env","VERSION")
+version = build.fetch("steps").find { |step| step["run"] == commands[1] }.dig("env","VERSION")
 abort "stamp the planned version" unless resolve(version, context) == "1.2.3" && resolve(version, manual) == "0.0.1"
 %w[trial attest].each do |name|
   steps = jobs.fetch(name).fetch("steps")
