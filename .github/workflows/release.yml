@@ -17,7 +17,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
-    uses: uinaf/.github/.github/workflows/plan-track.yml@08d699dd2c62e326e87ef0180515dcdd26755381 # v6.3.2
+    uses: uinaf/.github/.github/workflows/plan-track.yml@a1933ca6522773e0e8c030c00a10f2324b91e792 # v7.1.0
 
   build:
     needs: plan
@@ -63,7 +63,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: uinaf/.github/.github/workflows/sign-app.yml@4f72fc2e9e12df1be95683f44e9762b5924bc857
+    uses: uinaf/.github/.github/workflows/sign-app.yml@a1933ca6522773e0e8c030c00a10f2324b91e792 # v7.1.0
     secrets:
       APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64 }}
       APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
@@ -137,7 +137,7 @@ jobs:
       actions: read
       contents: write
       attestations: read
-    uses: uinaf/.github/.github/workflows/publish-track.yml@08d699dd2c62e326e87ef0180515dcdd26755381 # v6.3.2
+    uses: uinaf/.github/.github/workflows/publish-track.yml@a1933ca6522773e0e8c030c00a10f2324b91e792 # v7.1.0
     with:
       artifact-id: ${{ needs.sign.outputs.artifact-id }}
       notes-id: ${{ needs.plan.outputs.notes-id }}
@@ -149,7 +149,7 @@ jobs:
     permissions:
       contents: read
       attestations: read
-    uses: uinaf/.github/.github/workflows/inspect-release.yml@fb148bcad4d3b60f6fb4b37dd6d2ba46c6348bb3 # v5.1.1
+    uses: uinaf/.github/.github/workflows/inspect-release.yml@a1933ca6522773e0e8c030c00a10f2324b91e792 # v7.1.0
     with:
       require-bloodletter: true
       tag: v${{ needs.plan.outputs.version }}
@@ -163,9 +163,10 @@ jobs:
       actions: read
       contents: read
       attestations: read
-    uses: uinaf/.github/.github/workflows/update-cask.yml@08d699dd2c62e326e87ef0180515dcdd26755381 # v6.3.2
+    uses: uinaf/.github/.github/workflows/update-cask.yml@a1933ca6522773e0e8c030c00a10f2324b91e792 # v7.1.0
     with:
       version: ${{ needs.plan.outputs.version }}
       artifact-id: ${{ needs.sign.outputs.artifact-id }}
+      zapped: Library/Preferences/dev.uinaf.slopwake.plist
       notes-id: ${{ needs.plan.outputs.notes-id }}
       binding: ${{ needs.plan.outputs.binding }}

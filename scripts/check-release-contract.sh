@@ -220,7 +220,8 @@ inputs = {
                        "archive"=>"slopwake-{version}-macos-universal.zip"}},
   "publish"=>{"artifact-id"=>"103", "notes-id"=>"101", "binding"=>"sha256:" + "a" * 64},
   "inspect"=>manifest.merge("require-bloodletter"=>true),
-  "cask"=>{"version"=>"1.2.3", "artifact-id"=>"103", "notes-id"=>"101", "binding"=>"sha256:" + "a" * 64}
+  "cask"=>{"version"=>"1.2.3", "artifact-id"=>"103", "zapped"=>"Library/Preferences/dev.uinaf.slopwake.plist",
+           "notes-id"=>"101", "binding"=>"sha256:" + "a" * 64}
 }
 inputs.each do |name, expected|
   actual = jobs.fetch(name).fetch("with").transform_values { |value| resolve(value, context) }
