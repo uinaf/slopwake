@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ManualHoldDuration: UInt64, CaseIterable, Sendable {
-    case thirtyMinutes = 1_800
+    case thirtyMinutes = 1_801
     case oneHour = 3_600
     case eightHours = 28_800
 
