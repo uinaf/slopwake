@@ -15,6 +15,7 @@ website:
 	rm -rf dist/website
 	mkdir -p dist/website
 	cp website/*.css website/*.js dist/website/
+	cp assets/banner.webp dist/website/
 	cp SlopwakeApp/Assets.xcassets/AppIcon.appiconset/icon_512x512.png dist/website/icon.png
 	cp website/index.html dist/website/
 
