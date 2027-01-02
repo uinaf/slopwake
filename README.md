@@ -5,7 +5,7 @@
 [Keep your slopshop awake.](https://slopwake.uinaf.dev)
 
 This macOS 26+ menu-bar app runs one `/usr/bin/caffeinate` process to keep
-your Mac awake during manual or automatic holds.
+your Mac awake while a coding agent is active or a manual hold runs.
 
 ## Install
 
