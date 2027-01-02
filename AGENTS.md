@@ -2,10 +2,10 @@
 
 ## Start
 
-- Require full Xcode; `project.yml` sets the deployment target.
+- See [Contributing](CONTRIBUTING.md) for Xcode requirements and project generation.
 - Run `make release-check` for docs-only changes. Run `make verify` for product,
   build, installer, release, or CI changes before handoff.
-- Edit `project.yml`; `Slopwake.xcodeproj` is generated.
+- Edit `project.yml`, never the generated `Slopwake.xcodeproj`.
 
 ## Boundaries
 

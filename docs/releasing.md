@@ -1,20 +1,19 @@
 # Releasing
 
-[Release](../.github/workflows/release.yml) queues pushes to `main`. The shared planner uses Conventional Commits
-and stops the run when there is nothing to release. Breaking changes bump the major version, `feat` bumps the minor version,
-and `fix`, `perf`, and `refactor` bump the patch version.
-Otherwise one job checks the release contract, runs every test and builds the universal app on that exact commit.
-If any of them fails, nothing is signed or published. That job passes the version and run number to `make`. Releases never write a version back to the repository.
-Local builds use the default in [`project.yml`](../project.yml).
+For Release build changes, run [Release](../.github/workflows/release.yml) manually on your branch.
+Pull requests test only Debug. Manual runs verify and package an unsigned build with version `0.0.1`.
+They cannot cut a version, sign, publish or update Homebrew.
 
-The shared signer signs and notarizes the unsigned universal app in an isolated job.
-The workflow smoke-tests the signed ZIP and attests that ZIP on `main`.
-The publisher receives the same artifact ID, including `SHA256SUMS`, and the planned notes.
-Only a complete release goes to inspection. The shared cask workflow runs after inspection succeeds.
+On `main`, Release queues pushes and plans a version from Conventional Commits.
+Breaking changes bump major, `feat` bumps minor, and `fix`, `perf` or `refactor` bumps patch.
+Without a bump the run stops. Release passes the version and run number to `make` without writing a version back to the repo.
+Local builds default to [`project.yml`](../project.yml).
 
-Manual dispatch only rehearses verification and unsigned packaging with `0.0.1`. Use it on a branch that changes
-the Release build, because pull requests only test the Debug build.
-It cannot cut a version, sign, publish, or update Homebrew.
+One job checks the release contract, runs all tests and builds the universal app on that commit.
+Any failure blocks signing and publication. The shared signer signs and notarizes the app in isolation.
+On `main`, Release smoke-tests and attests the signed ZIP. The publisher gets the same artifact ID,
+including `SHA256SUMS`, and the planned notes.
+Only complete releases go to inspection. Homebrew updates only after inspection passes.
 
 ## Recovery
 

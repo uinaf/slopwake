@@ -4,8 +4,8 @@
 
 [Keep your slopshop awake.](https://slopwake.uinaf.dev)
 
-A macOS 26+ menu-bar app. It holds one `/usr/bin/caffeinate` child while a
-coding agent is active or a manual hold runs.
+This macOS 26+ menu-bar app runs one `/usr/bin/caffeinate` process to keep
+your Mac awake during manual or automatic holds.
 
 ## Install
 
@@ -32,8 +32,10 @@ Reopen the menu and look for **awake · manual** and the time left at the top.
 If automatic detection is also keeping your Mac awake, it shows **awake · manual + automatic**.
 To end the timer early, choose **manual hold → end manual hold**.
 
-If you see **battery limited**, plug in your Mac and check again. On battery,
-Slopwake suspends holds at or below the cutoff (15% by default).
+If you see **battery limited**, plug in your Mac and check again. With a
+cutoff set (15% by default), Slopwake suspends holds if the power source is
+unknown. On battery, it suspends them when the charge is unreadable or at
+or below the cutoff.
 
 ## Updates
 
@@ -49,14 +51,13 @@ Homebrew, leave automatic updates off and run `brew upgrade --cask uinaf/tap/slo
 
 ## Use
 
-- Manual hold for a chosen time.
-- Pause automatic holds for a while or until resumed.
-- Independent desktop and command-line settings for OpenCode, Codex, Claude, and Grok Build.
-- Display sleep stays allowed by default.
-- Battery cutoff, or off.
-- Start at Login: opt-in.
+Choose a [manual hold](#try-a-manual-hold) duration. Under **automatic detection**,
+pause automatic holds for 30 minutes, an hour or until you resume them.
+Under **options**, change or disable the battery cutoff, keep the display
+awake or opt into starting at login. By default the display can sleep.
 
-Under **Detectors**, choose **Desktop** or **Command line** for each agent:
+Under **detectors**, set **desktop** and **command line** independently
+for OpenCode, Codex, Claude and Grok Build:
 
 - **Off** ignores that detector.
 - **While active** (default) holds during detected activity and for up to 30
