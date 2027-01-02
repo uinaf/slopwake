@@ -1,4 +1,4 @@
-![slopwake — keep your slopshop awake.](https://uinaf.dev/og/banner/slopwake.png)
+![slopwake — keep your slopshop awake.](assets/banner.webp)
 
 # uinaf/slopwake
 

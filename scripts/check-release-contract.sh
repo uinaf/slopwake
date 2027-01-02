@@ -15,8 +15,12 @@ grep -Fq -- '--install-dir DIRECTORY' <<<"${install_help}"
 grep -Fq -- '--force' <<<"${install_help}"
 grep -Fq 'https://raw.githubusercontent.com/uinaf/slopwake/main/scripts/install.sh' README.md
 grep -Fq '| bash -s -- --help' README.md
-head -n 1 README.md | grep -Eq '^!\[[^]]*\]\(https://uinaf\.dev/[^)]+\)$' || {
-  echo "error: README.md banner must be hosted on https://uinaf.dev/" >&2
+[ -s assets/banner.webp ] || {
+  echo "error: assets/banner.webp is missing or empty" >&2
+  exit 1
+}
+head -n 1 README.md | grep -Eq '^!\[[^]]*\]\(assets/banner\.webp\)$' || {
+  echo "error: README.md banner must be assets/banner.webp" >&2
   exit 1
 }
 if grep -En '^[[:space:]]*(@[[:alnum:]_]+[[:space:]]+)*((public|internal|package|fileprivate|private)[[:space:]]+)?import[[:space:]]+' Sources/SlopwakeCore/*.swift | grep -Ev '^[^:]+:[0-9]+:[[:space:]]*import[[:space:]]+(Foundation|Darwin)[[:space:]]*$'; then
